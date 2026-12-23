@@ -16,11 +16,10 @@ interface BatchConstructor {
 }
 
 class BatchInstance {
-  _volume: number;
-  nicotin_concentration: number;
-  base: Base;
-  boost: Boost;
-  flavors: Flavor[] = [];
+  private readonly _volume: number;
+  readonly base: Base;
+  readonly boost: Boost;
+  readonly flavors: Flavor[];
 
   constructor({
     batch_volume = 75,
@@ -31,22 +30,20 @@ class BatchInstance {
     flavors = [{ name: "Arome 1", dosage: 14, vg_percentage: 50 }],
   }: BatchConstructor) {
     this._volume = batch_volume;
-    this.nicotin_concentration = batch_nicotin_concentration;
 
     this.boost = new Boost({
       nicotin_concentration,
       vg_percentage: nicotin_vg_percentage,
-      pg_percentage: 100 - nicotin_vg_percentage,
       batch_nicotin_concentration,
       batch_volume,
     });
 
-    this.flavors =
-      flavors?.map((flavor) => new Flavor({ ...flavor, batch_volume })) || [];
+    this.flavors = flavors.map(
+      (flavor) => new Flavor({ ...flavor, batch_volume })
+    );
 
     this.base = new Base({
       vg_percentage: base_vg_percentage,
-      pg_percentage: 100 - base_vg_percentage,
       volume: batch_volume - (this.flavorsVolume + this.boost.volume.total),
     });
   }
