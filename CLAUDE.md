@@ -15,7 +15,11 @@ Deployed on Coolify through the `Dockerfile` (Node 26). Keep its pnpm version on
 
 Held back on purpose: ESLint 9 (the React, import and jsx-a11y plugins do not accept 10) and TypeScript 6.0 (`typescript-eslint` requires <6.1).
 
-There is no test runner configured. Verify UI changes in the browser via `pnpm dev`.
+- `pnpm test` - Vitest, once (`pnpm test:watch` to watch). Single file: `pnpm test src/models/Batch.test.ts`; single test: add `-t "name"`
+
+Tests sit next to the code as `*.test.ts(x)`. They run in Node; component tests opt into jsdom with a `// @vitest-environment jsdom` first line. They do not check styling, so verify visual changes in the browser via `pnpm dev`.
+
+`.forgejo/workflows/ci.yml` runs lint, tests and build on every PR. Renovate automerges minor and patch updates once it is green, so anything not covered there can reach `master` unreviewed.
 
 ## Architecture
 

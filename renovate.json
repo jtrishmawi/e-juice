@@ -28,9 +28,9 @@
   ],
   "customManagers": [
     {
-      "description": "Version de pnpm installée dans le Dockerfile",
+      "description": "Version de pnpm installée dans le Dockerfile et la CI",
       "customType": "regex",
-      "managerFilePatterns": ["/^Dockerfile$/"],
+      "managerFilePatterns": ["/^Dockerfile$/", "/^\\.forgejo/workflows/.+\\.yml$/"],
       "matchStrings": ["npm install -g pnpm@(?<currentValue>\\S+)"],
       "depNameTemplate": "pnpm",
       "datasourceTemplate": "npm",
