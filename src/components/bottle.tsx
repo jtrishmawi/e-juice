@@ -1,9 +1,10 @@
 "use client";
 
-import { cn } from "@/lib/utils";
-import { Batch, BatchType } from "@/models/Batch";
+import { cn, formatDecimal } from "@/lib/utils";
+import { BatchType } from "@/models/Batch";
 
 type BottleProps = {
+  /** Empty bottle when it is missing. */
   batch?: BatchType;
   className?: string;
 };
@@ -58,15 +59,15 @@ const tailwindTextColors = [
   "text-rose-500",
 ];
 
-export const Bottle = ({ className, batch = Batch({}) }: BottleProps) => {
-  // The base fills what is left, so it goes negative when the rest does not fit.
-  const isOverfilled = batch.volume.base < 0;
-  const totalHeight = batch.volume.total * (96 / 80);
-  const baseHeight = (Math.max(batch.volume.base, 0) / totalHeight) * 100;
-  const nicotineHeight = (batch.volume.boost / totalHeight) * 100;
-  const aromaHeight = (batch.volume.flavors / totalHeight) * 100;
-  const flavorsHeight = batch.flavors.map(
-    (f) => (f.volume.total / batch.volume.flavors) * 100
+export const Bottle = ({ className, batch }: BottleProps) => {
+  const flavors = batch?.flavors ?? [];
+  const volume = batch?.volume ?? { total: 1, base: 0, boost: 0, flavors: 0 };
+  const totalHeight = volume.total * (96 / 80);
+  const baseHeight = (volume.base / totalHeight) * 100;
+  const nicotineHeight = (volume.boost / totalHeight) * 100;
+  const aromaHeight = (volume.flavors / totalHeight) * 100;
+  const flavorsHeight = flavors.map(
+    (f) => (f.volume.total / volume.flavors) * 100
   );
 
   return (
@@ -81,35 +82,26 @@ export const Bottle = ({ className, batch = Batch({}) }: BottleProps) => {
         <div className="absolute top-12 w-full h-4 bg-gray-600 shadow-inner z-10"></div>
         <div className="absolute top-16 w-full h-80 bg-gray-200 rounded-b-lg shadow-inner z-0"></div>
         <div
-          className={cn(
-            "absolute bottom-0 w-full hover:opacity-80 bg-blue-500",
-            isOverfilled && "filter grayscale"
-          )}
+          className="absolute bottom-0 w-full hover:opacity-80 bg-blue-500"
           style={{
             height: `${baseHeight}%`,
           }}
           title="Base"
         ></div>
         <div
-          className={cn(
-            "absolute bottom-0 w-full hover:opacity-80 bg-red-500",
-            isOverfilled && "filter grayscale"
-          )}
+          className="absolute bottom-0 w-full hover:opacity-80 bg-red-500"
           style={{ height: `${nicotineHeight}%`, bottom: `${baseHeight}%` }}
           title="Nicotine"
         ></div>
         <div
-          className={cn(
-            "absolute bottom-0 w-full hover:opacity-80",
-            isOverfilled && "filter grayscale"
-          )}
+          className="absolute bottom-0 w-full hover:opacity-80"
           style={{
             height: `${aromaHeight}%`,
             bottom: `${baseHeight + nicotineHeight}%`,
           }}
           title="Aromes"
         >
-          {batch.flavors.map((f, i) => (
+          {flavors.map((f, i) => (
             <div
               key={f.name}
               className={cn("w-full", tailwindBgColors[i])}
@@ -120,29 +112,29 @@ export const Bottle = ({ className, batch = Batch({}) }: BottleProps) => {
         <div
           className={cn(
             "absolute top-1/3 left-1/2 transform -translate-x-1/2 w-32 bg-white rounded-lg shadow-md p-4 flex flex-col justify-center items-center z-20",
-            `h-${(3 + batch.flavors.length) * 8}`
+            `h-${(3 + flavors.length) * 8}`
           )}
         >
-          {isOverfilled ? (
-            <>
-              <p className="text-center text-red-500 font-bold filter grayscale-0">
-                la bouteille est trop petite !
-              </p>
-            </>
-          ) : (
+          {batch ? (
             <>
               <p className="text-center text-gray-800 font-bold">Mon Liquide</p>
-              <p className="text-center text-sm text-blue-500">{`Base: ${batch.volume.base}ml`}</p>
-              <p className="text-center text-sm text-red-500">{`Nicotine: ${batch.volume.boost}ml`}</p>
-              {batch.flavors.map((f, i) => (
+              <p className="text-center text-sm text-blue-500">{`Base: ${formatDecimal(volume.base)}ml`}</p>
+              {volume.boost > 0 && (
+                <p className="text-center text-sm text-red-500">{`Nicotine: ${formatDecimal(volume.boost)}ml`}</p>
+              )}
+              {flavors.map((f, i) => (
                 <p
                   className={cn("text-center text-sm", tailwindTextColors[i])}
                   key={f.name}
                 >
-                  {`${f.name}: ${f.volume.total}ml`}
+                  {`${f.name}: ${formatDecimal(f.volume.total)}ml`}
                 </p>
               ))}
             </>
+          ) : (
+            <p className="text-center text-gray-800 font-bold">
+              Pas de recette
+            </p>
           )}
         </div>
       </div>

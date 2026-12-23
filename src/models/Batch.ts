@@ -42,26 +42,21 @@ class BatchInstance {
       (flavor) => new Flavor({ ...flavor, batch_volume })
     );
 
+    const remaining =
+      batch_volume - (this.flavorsVolume + this.boost.volume.total);
     this.base = new Base({
       vg_percentage: base_vg_percentage,
-      volume: batch_volume - (this.flavorsVolume + this.boost.volume.total),
+      // A full recipe leaves 0, give or take a floating point error.
+      volume: Math.abs(remaining) < 1e-9 ? 0 : remaining,
     });
   }
 
   get flavorsVolume() {
-    return Math.round(
-      this.flavors.reduce((acc, flavor) => {
-        return acc + flavor.volume.total;
-      }, 0)
-    );
+    return this.flavors.reduce((acc, flavor) => acc + flavor.volume.total, 0);
   }
 
   get flavorsWeight() {
-    return Math.round(
-      this.flavors.reduce((acc, flavor) => {
-        return acc + flavor.weight.total;
-      }, 0)
-    );
+    return this.flavors.reduce((acc, flavor) => acc + flavor.weight.total, 0);
   }
 
   get volume() {

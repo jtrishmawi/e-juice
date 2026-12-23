@@ -16,7 +16,10 @@ export class Boost extends Liquid {
   }: BoostConstructor) {
     super({
       volume:
-        (batch_nicotin_concentration / nicotin_concentration) * batch_volume,
+        batch_nicotin_concentration === 0
+          ? 0
+          : (batch_nicotin_concentration * batch_volume) /
+            nicotin_concentration,
       vg_percentage,
     });
   }

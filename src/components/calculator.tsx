@@ -1,6 +1,8 @@
 "use client";
 
 import { Bottle } from "@/components/bottle";
+import { BottleSizeField } from "@/components/bottle-size-field";
+import { RecipeCard } from "@/components/recipe-card";
 import { Button } from "@/components/ui/button";
 import { Fieldset } from "@/components/ui/fieldset";
 import {
@@ -13,78 +15,163 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { DEFAULT_BOTTLE_SIZE } from "@/hooks/use-bottle-sizes";
 import { cn } from "@/lib/utils";
-import { Batch, BatchType } from "@/models/Batch";
+import { BOOSTER_VOLUME, proposeVolume, Recipe } from "@/models/Recipe";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleX, PlusCircle } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useState } from "react";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod/v4";
 
-const formSchema = z.object({
-  batch_volume: z.int(),
-  batch_nicotin_concentration: z.int(),
-  base_vg_percentage: z.int(),
-  nicotin_concentration: z.int(),
-  nicotin_vg_percentage: z.int(),
-  flavors: z
-    .object({
+/** Inputs hold text. A blank one is missing, not 0. */
+const toNumber = (value: string | number) =>
+  typeof value === "string" && value.trim() === "" ? undefined : Number(value);
+
+const inputValue = z.union([z.string(), z.number()]).transform(toNumber);
+
+const positive = z
+  .number({ error: "Saisissez un nombre." })
+  .positive({ error: "Saisissez un nombre supérieur à 0." });
+
+const positiveOrZero = inputValue.pipe(
+  z
+    .number({ error: "Saisissez un nombre." })
+    .min(0, { error: "Saisissez un nombre positif." })
+);
+
+const percentage = inputValue.pipe(
+  z
+    .number({ error: "Saisissez un nombre." })
+    .min(0, { error: "Saisissez un nombre entre 0 et 100." })
+    .max(100, { error: "Saisissez un nombre entre 0 et 100." })
+);
+
+const flavorSchema = z.object({
+  name: z.string(),
+  dosage: percentage,
+  vg_percentage: percentage,
+});
+
+/** What the calculation needs. */
+const recipeSchema = z.object({
+  bottle_size: z.number().positive(),
+  boosters: inputValue.pipe(
+    z
+      .int({ error: "Saisissez un nombre entier." })
+      .min(1, { error: "Saisissez au moins 1 booster." })
+  ),
+  /** Blank for the proposed volume. */
+  batch_volume: inputValue.pipe(positive.optional()),
+  batch_nicotin_concentration: positiveOrZero,
+  base_vg_percentage: percentage,
+  nicotin_concentration: inputValue.pipe(positive),
+  nicotin_vg_percentage: percentage,
+  flavors: flavorSchema.array(),
+});
+
+/** A short flavor name is reported, but does not hide the recipe. */
+const formSchema = recipeSchema.extend({
+  flavors: flavorSchema
+    .extend({
       name: z
         .string()
         .min(3, { error: "Le nom doit comporter au moins 3 caractères." }),
-      dosage: z.int(),
-      vg_percentage: z.int(),
     })
     .array(),
 });
 
+type FormValues = z.input<typeof formSchema>;
+
+const DEFAULT_VALUES: FormValues = {
+  bottle_size: DEFAULT_BOTTLE_SIZE,
+  boosters: 1,
+  batch_volume: "",
+  batch_nicotin_concentration: 3,
+  base_vg_percentage: 50,
+  nicotin_concentration: 20,
+  nicotin_vg_percentage: 50,
+  flavors: [{ name: "Arome 1", dosage: 14, vg_percentage: 50 }],
+};
+
+type NicotineValue = Partial<Pick<FormValues, "batch_nicotin_concentration">>;
+
+const isNicotineFree = (values: NicotineValue) =>
+  toNumber(values.batch_nicotin_concentration ?? "") === 0;
+
+/** Without nicotine the booster is not used, so its values do not matter. */
+const parseRecipe = (values: NicotineValue) =>
+  recipeSchema.safeParse(
+    isNicotineFree(values)
+      ? {
+          ...values,
+          boosters: DEFAULT_VALUES.boosters,
+          nicotin_concentration: DEFAULT_VALUES.nicotin_concentration,
+          nicotin_vg_percentage: DEFAULT_VALUES.nicotin_vg_percentage,
+        }
+      : values
+  ).data;
+
 export const Calculator = () => {
   const [isSimpleMode, setIsSimpleMode] = useState(true);
-  const [result, setResult] = useState<BatchType>();
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-    defaultValues: {
-      batch_volume: 75,
-      batch_nicotin_concentration: 3,
-      base_vg_percentage: 50,
-      nicotin_concentration: 20,
-      nicotin_vg_percentage: 50,
-      flavors: [{ name: "Arome 1", dosage: 14, vg_percentage: 50 }],
-    },
+  // Keeps the field blank while a new volume is being typed.
+  const [isVolumeCleared, setIsVolumeCleared] = useState(false);
+  const form = useForm<FormValues>({
+    // The form keeps what was typed: only the calculation needs numbers.
+    resolver: zodResolver(formSchema, undefined, { raw: true }),
+    mode: "onChange",
+    defaultValues: DEFAULT_VALUES,
   });
 
-  const { control, handleSubmit, formState, subscribe } = form;
+  const { control, formState, getValues, setValue } = form;
 
   const { fields, append, remove } = useFieldArray({
     control,
     name: "flavors",
   });
 
-  const onSubmit = (data: z.infer<typeof formSchema>) => {
-    const batch = Batch(data);
-    console.log(batch);
+  const values = useWatch({ control });
+  const data = parseRecipe(values);
+  const recipe = data && Recipe(data);
+  const proposedVolume = data
+    ? String(Math.round(proposeVolume(data) * 10) / 10)
+    : "";
+
+  const resetVolume = () =>
+    setValue("batch_volume", "", { shouldValidate: true });
+
+  /** An invalid value would block the recipe from a field that is not shown. */
+  const resetInvalidAdvancedValues = () => {
+    const { shape } = recipeSchema;
+    const current = getValues();
+    for (const name of [
+      "base_vg_percentage",
+      "nicotin_concentration",
+      "nicotin_vg_percentage",
+    ] as const) {
+      if (!shape[name].safeParse(current[name]).success) {
+        setValue(name, DEFAULT_VALUES[name], { shouldValidate: true });
+      }
+    }
+    current.flavors.forEach(({ vg_percentage }, index) => {
+      if (!percentage.safeParse(vg_percentage).success) {
+        setValue(`flavors.${index}.vg_percentage`, 50, {
+          shouldValidate: true,
+        });
+      }
+    });
   };
 
-  useEffect(() => {
-    const callback = subscribe({
-      formState: {
-        values: true,
-      },
-      callback: ({ values }) => {
-        const batch = Batch(values);
-        setResult(batch);
-        console.log(batch);
-      },
-    });
-
-    return () => callback();
-  }, [subscribe]);
+  const toggleMode = () => {
+    if (!isSimpleMode) resetInvalidAdvancedValues();
+    setIsSimpleMode(!isSimpleMode);
+  };
 
   return (
     <>
       <div className="flex items-center justify-end space-x-2 py-2">
         <Button
-          onClick={() => setIsSimpleMode(!isSimpleMode)}
+          onClick={toggleMode}
           variant="outline"
         >
           {isSimpleMode ? "Mode avance" : "Mode simple"}
@@ -92,8 +179,8 @@ export const Calculator = () => {
       </div>
       <Form {...form}>
         <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="grid gap-8 md:grid-cols-2 lg:grid-rows-3"
+          onSubmit={(event) => event.preventDefault()}
+          className="grid gap-8 md:grid-cols-2"
         >
           <Fieldset
             title="Ma recette"
@@ -101,16 +188,16 @@ export const Calculator = () => {
           >
             <FormField
               control={control}
-              name="batch_volume"
+              name="bottle_size"
               render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Taille de votre bouteille</FormLabel>
-                  <FormControl>
-                    <Input type="number" placeholder="70" {...field} />
-                  </FormControl>
-                  <FormDescription>exprime en mL</FormDescription>
-                  <FormMessage />
-                </FormItem>
+                <BottleSizeField
+                  value={field.value}
+                  onChange={(size) => {
+                    field.onChange(size);
+                    // Without nicotine, the bottle sets the volume.
+                    if (isNicotineFree(values)) resetVolume();
+                  }}
+                />
               )}
             />
             <FormField
@@ -120,17 +207,93 @@ export const Calculator = () => {
                 <FormItem>
                   <FormLabel>Quantite de nicotine requise</FormLabel>
                   <FormControl>
-                    <Input type="number" placeholder="6" {...field} />
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="6"
+                      {...field}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        resetVolume();
+                      }}
+                    />
                   </FormControl>
-                  <FormDescription>exprime en mg/mL</FormDescription>
+                  <FormDescription>
+                    exprime en mg/mL, 0 pour une recette sans nicotine
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {!isNicotineFree(values) && (
+              <FormField
+                control={control}
+                name="boosters"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Nombre de boosters</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="number"
+                        min="1"
+                        {...field}
+                        onChange={(event) => {
+                          field.onChange(event);
+                          resetVolume();
+                        }}
+                      />
+                    </FormControl>
+                    <FormDescription>{`flacons de ${BOOSTER_VOLUME} mL`}</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+            <FormField
+              control={control}
+              name="batch_volume"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Volume total</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0"
+                      {...field}
+                      value={
+                        field.value === "" && !isVolumeCleared
+                          ? proposedVolume
+                          : field.value
+                      }
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setIsVolumeCleared(event.target.value === "");
+                      }}
+                      onBlur={() => {
+                        field.onBlur();
+                        setIsVolumeCleared(false);
+                      }}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    en mL. Baissez-le pour préparer moins de liquide, videz-le
+                    pour retrouver le volume proposé.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}
             />
           </Fieldset>
           <Bottle
-            batch={result}
-            className="row-span-1 lg:row-span-2 order-first md:order-none"
+            batch={recipe && !recipe.error ? recipe.batch : undefined}
+            className="order-first md:order-none"
+          />
+          <RecipeCard
+            recipe={recipe}
+            bottleSize={values.bottle_size ?? DEFAULT_BOTTLE_SIZE}
+            className="order-first md:order-none"
           />
 
           <Fieldset title="Aromes" description="ajoutez des aromes">
@@ -183,6 +346,8 @@ export const Calculator = () => {
                 <div className="flex-1 flex gap-2 justify-end">
                   {fields.length !== 1 && (
                     <Button
+                      type="button"
+                      aria-label={`Supprimer l'arôme ${index + 1}`}
                       variant="destructive"
                       size="icon"
                       onClick={() => remove(index)}
@@ -197,6 +362,8 @@ export const Calculator = () => {
                   )}
                   {index === fields.length - 1 && (
                     <Button
+                      type="button"
+                      aria-label="Ajouter un arôme"
                       variant="outline"
                       size="icon"
                       onClick={() =>
@@ -253,7 +420,15 @@ export const Calculator = () => {
                         Concentration du booster de nicotine
                       </FormLabel>
                       <FormControl>
-                        <Input type="number" placeholder="20" {...field} />
+                        <Input
+                          type="number"
+                          placeholder="20"
+                          {...field}
+                          onChange={(event) => {
+                            field.onChange(event);
+                            resetVolume();
+                          }}
+                        />
                       </FormControl>
                       <FormDescription>exprime en mg/mL</FormDescription>
                       <FormMessage />

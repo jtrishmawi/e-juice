@@ -23,17 +23,19 @@ Tests sit next to the code as `*.test.ts(x)`. They run in Node; component tests 
 
 ## Architecture
 
-A single-page Next.js 16 (App Router, React 19) app, UI in French. It is a calculator for mixing e-liquid ("liquide de cigarette electronique"): given a bottle size, target nicotine, base VG/PG ratio, and flavor dosages, it computes how much of each ingredient to add.
+A single-page Next.js 16 (App Router, React 19) app, UI in French. It is a calculator for mixing e-liquid ("liquide de cigarette electronique"): given a target nicotine, a number of 10 mL boosters, a bottle size, base VG/PG ratio, and flavor dosages, it proposes a total volume and computes how much of each ingredient to pour, in mL and grams.
 
 Data flow:
 
 1. `src/app/page.tsx` renders `<Calculator />` (`src/components/calculator.tsx`), a client component.
-2. `calculator.tsx` holds the form in react-hook-form, validated by a zod v4 schema (`zod/v4`, via `@hookform/resolvers`). Its `form.subscribe` callback runs on every value change and calls `Batch(values)`, storing the result in local state. There is a "Mode avance / Mode simple" toggle that shows the base and booster fieldsets and the per-flavor VG% input.
+2. `calculator.tsx` holds the form in react-hook-form, validated by a zod v4 schema (`zod/v4`, via `@hookform/resolvers`). Inputs hold text, which the schema turns into numbers (blank is missing, not 0). On every render it parses the watched values and calls `Recipe(data)`. `batch_volume` stays blank while the proposed volume is used, so that the calculation keeps the exact value instead of the displayed one. There is a "Mode avance / Mode simple" toggle that shows the base and booster fieldsets and the per-flavor VG% input.
 3. `src/models/` is the pure calculation layer, with no React imports:
-   - `Batch.ts` is the entry point. `Batch(data)` builds a `BatchInstance`, which creates one `Boost`, one `Flavor` per flavor, and a `Base` sized to fill the remainder: `batch_volume - (flavors + boost)`. It returns a plain object (`volume`, `weight`, `base`, `boost`, `flavors`) that `BatchType` is derived from.
-   - `Liquid.ts` holds the shared math: `volume` and `weight` getters with PG/VG splits, where PG is always whatever VG leaves. `Base`, `Boost` and `Flavor` extend it and only differ in how their volume is computed.
+   - `Recipe.ts` is the entry point. `Recipe(data)` picks the volume (the boosters used up, or the bottle size without nicotine), then returns either an `error` or the batch, its pouring steps (flavors, booster, base, with cumulative weight) and warnings.
+   - `Batch.ts` computes the quantities for a given volume. `Batch(data)` builds a `BatchInstance`, which creates one `Boost`, one `Flavor` per flavor, and a `Base` sized to fill the remainder: `batch_volume - (flavors + boost)`. It returns a plain object (`volume`, `weight`, `base`, `boost`, `flavors`) that `BatchType` is derived from.
+   - `Liquid.ts` holds the shared math: `volume` and `weight` getters with PG/VG splits, where PG is always whatever VG leaves. Models keep exact values; only the display rounds, with `formatDecimal` (`src/lib/utils.ts`). `Base`, `Boost` and `Flavor` extend it and only differ in how their volume is computed.
    - `constants.ts` holds the density factors `VG = 1.249` and `PG = 1.0361`, used to turn volumes into weights.
-4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It takes a `BatchType` and stacks colored segments (base, nicotine, flavors) by proportional height. It is rendered by `calculator.tsx` with the current result.
+4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It takes a `BatchType` and stacks colored segments (base, nicotine, flavors) by proportional height. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
+5. `src/hooks/use-bottle-sizes.ts` keeps the user's bottle sizes in `localStorage`; `bottle-size-field.tsx` lets them pick or add one.
 
 Conventions:
 - All percentages are entered as whole numbers (e.g. `50` for 50%) in the form and in model constructors; the models divide by 100 internally. Keep this when adding fields.
@@ -45,4 +47,3 @@ Conventions:
 ## Gotchas
 
 - `bottle.tsx` builds `h-${...}` with a computed number; Tailwind cannot see dynamically built class names, so that height is not generated.
-- `calculator.tsx` logs every computed batch with `console.log`.

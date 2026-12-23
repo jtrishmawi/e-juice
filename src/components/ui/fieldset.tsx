@@ -41,14 +41,14 @@ const Fieldset = ({ title, description, children }: FieldsetProps) => {
       <div className="flex items-center justify-between bg-gray-100 px-4 py-3 dark:bg-gray-800">
         <h4 className="text-base font-semibold">{title}</h4>
         <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="icon">
+          <Button type="button" variant="ghost" size="icon" aria-label={title}>
             <ChevronDownIcon className="size-5 transition-transform duration-300 group-open:-rotate-180" />
           </Button>
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="p-4 text-sm text-gray-500 dark:text-gray-400">
         <p className="text-sm text-muted-foreground">{description}</p>
-        <div className="mt-4">{children} </div>
+        <div className="mt-4 space-y-6">{children} </div>
       </CollapsibleContent>
     </Collapsible>
   );

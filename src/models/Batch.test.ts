@@ -7,13 +7,32 @@ const flavor = (dosage: number, vg_percentage = 50) => ({
   vg_percentage,
 });
 
+const expectClose = (
+  actual: Record<string, number>,
+  expected: Record<string, number>
+) => {
+  expect(Object.keys(actual).sort()).toEqual(Object.keys(expected).sort());
+  for (const key in expected) expect(actual[key]).toBeCloseTo(expected[key]);
+};
+
 describe("Batch", () => {
   it("computes the default recipe", () => {
     const batch = Batch({});
 
     // 75 mL at 3 mg/mL from a 20 mg/mL booster, with 14% flavor.
-    expect(batch.volume).toEqual({ total: 75, base: 53, boost: 11, flavors: 11 });
-    expect(batch.weight).toEqual({ total: 86, base: 60, boost: 13, flavors: 13 });
+    expectClose(batch.volume, {
+      total: 75,
+      base: 53.25,
+      boost: 11.25,
+      flavors: 10.5,
+    });
+    // Half VG, half PG: 1.14255 g/mL.
+    expectClose(batch.weight, {
+      total: 85.69,
+      base: 60.84,
+      boost: 12.85,
+      flavors: 12,
+    });
   });
 
   it("fills what flavors and booster leave with base", () => {
@@ -25,18 +44,21 @@ describe("Batch", () => {
     });
 
     expect(batch.flavors.map((f) => f.volume.total)).toEqual([6, 3]);
-    expect(batch.volume).toEqual({ total: 60, base: 33, boost: 18, flavors: 9 });
+    expectClose(batch.volume, { total: 60, base: 33, boost: 18, flavors: 9 });
   });
 
   it("needs no booster without nicotine", () => {
-    const batch = Batch({
-      batch_volume: 50,
-      batch_nicotin_concentration: 0,
-      flavors: [flavor(10)],
-    });
+    for (const nicotin_concentration of [20, 0]) {
+      const batch = Batch({
+        batch_volume: 50,
+        batch_nicotin_concentration: 0,
+        nicotin_concentration,
+        flavors: [flavor(10)],
+      });
 
-    expect(batch.boost.volume.total).toBe(0);
-    expect(batch.volume.base).toBe(45);
+      expect(batch.boost.volume.total).toBe(0);
+      expect(batch.volume.base).toBe(45);
+    }
   });
 
   it("weighs VG and PG with their own density", () => {
@@ -48,10 +70,10 @@ describe("Batch", () => {
         flavors: [],
       }).base;
 
-    expect(pure(100).volume).toEqual({ total: 100, VG: 100, PG: 0 });
-    expect(pure(100).weight).toEqual({ total: 125, VG: 125, PG: 0 });
-    expect(pure(0).volume).toEqual({ total: 100, VG: 0, PG: 100 });
-    expect(pure(0).weight).toEqual({ total: 104, VG: 0, PG: 104 });
+    expectClose(pure(100).volume, { total: 100, VG: 100, PG: 0 });
+    expectClose(pure(100).weight, { total: 124.9, VG: 124.9, PG: 0 });
+    expectClose(pure(0).volume, { total: 100, VG: 0, PG: 100 });
+    expectClose(pure(0).weight, { total: 103.61, VG: 0, PG: 103.61 });
   });
 
   it("applies each liquid's own VG percentage", () => {
@@ -64,9 +86,9 @@ describe("Batch", () => {
       flavors: [flavor(10, 0)],
     });
 
-    expect(batch.base.volume).toEqual({ total: 70, VG: 49, PG: 21 });
-    expect(batch.boost.volume).toEqual({ total: 20, VG: 10, PG: 10 });
-    expect(batch.flavors[0].volume).toEqual({ total: 10, VG: 0, PG: 10 });
+    expectClose(batch.base.volume, { total: 70, VG: 49, PG: 21 });
+    expectClose(batch.boost.volume, { total: 20, VG: 10, PG: 10 });
+    expectClose(batch.flavors[0].volume, { total: 10, VG: 0, PG: 10 });
   });
 
   it("always splits into parts that add up to the total", () => {
@@ -81,12 +103,12 @@ describe("Batch", () => {
           });
 
           const { total, base, boost, flavors } = batch.volume;
-          expect(base + boost + flavors).toBe(total);
+          expect(base + boost + flavors).toBeCloseTo(total);
 
           for (const liquid of [batch.base, batch.boost, ...batch.flavors]) {
             const { volume, weight } = liquid;
-            expect(volume.PG + volume.VG).toBe(volume.total);
-            expect(weight.PG + weight.VG).toBe(weight.total);
+            expect(volume.PG + volume.VG).toBeCloseTo(volume.total);
+            expect(weight.PG + weight.VG).toBeCloseTo(weight.total);
           }
         }
       }
