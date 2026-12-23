@@ -13,6 +13,8 @@ Package manager is pnpm (see `pnpm-lock.yaml`). pnpm settings live in `pnpm-work
 
 Deployed on Coolify through the `Dockerfile` (Node 26). Keep its pnpm version on the same major as local pnpm: pnpm 9 rejects `pnpm-workspace.yaml` without a `packages` field.
 
+The server needs `APP_PASSWORD` (see `.env.example`; `.env.local` in development) and, in the image, persistent storage mounted on `/app/data`. Without the first nobody can connect; without the second every deployment loses the vials. The calculator needs neither.
+
 Held back on purpose: ESLint 9 (the React, import and jsx-a11y plugins do not accept 10) and TypeScript 6.0 (`typescript-eslint` requires <6.1).
 
 - `pnpm test` - Vitest, once (`pnpm test:watch` to watch). Single file: `pnpm test src/models/Batch.test.ts`; single test: add `-t "name"`
@@ -27,7 +29,7 @@ A single-page Next.js 16 (App Router, React 19) app, UI in French. It is a calcu
 
 Data flow:
 
-1. `src/app/page.tsx` renders `<Calculator />` (`src/components/calculator.tsx`), a client component.
+1. `src/app/page.tsx` renders `<HomeTabs />` (`src/components/home-tabs.tsx`): the "Recette" tab holds `<Calculator />`, the "Mes arômes" tab holds `<Vials />`. The page is static and both tabs stay mounted, so that the calculator works without network, server or password. Keep it that way.
 2. `calculator.tsx` holds the form in react-hook-form, validated by a zod v4 schema (`zod/v4`, via `@hookform/resolvers`). Inputs hold text, which the schema turns into numbers (blank is missing, not 0). On every render it parses the watched values and calls `Recipe(data)`. `batch_volume` stays blank while the proposed volume is used, so that the calculation keeps the exact value instead of the displayed one. There is a "Mode avance / Mode simple" toggle that shows the base and booster fieldsets and the per-flavor VG% input.
 3. `src/models/` is the pure calculation layer, with no React imports:
    - `Recipe.ts` is the entry point. `Recipe(data)` picks the volume (the boosters used up, or the bottle size without nicotine), then returns either an `error` or the batch, its pouring steps (flavors, booster, base, with cumulative weight) and warnings.
@@ -37,6 +39,11 @@ Data flow:
    - `graduations.ts` places a level on the bottle's marks, one every 10 mL ("juste avant 10", "entre 60 et 70").
 4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It stacks the pouring steps of the recipe from the bottom, to the scale of the chosen bottle, next to its marks and the level to stop at for each ingredient. The drawing is hidden from screen readers, which get the list. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
 5. `src/hooks/use-bottle-sizes.ts` keeps the user's bottle sizes in `localStorage`; `bottle-size-field.tsx` lets them pick or add one.
+6. The vials (opened or full containers of flavor) are kept on the server, behind a single password:
+   - `src/models/Vial.ts` holds the zod schema shared by the form and the server, and `sortVials`, which separates what is left from the past flavors.
+   - `src/server/` is server only: `database.ts` (built-in `node:sqlite`, one file, opened on first use because the build has none; add migrations at the end, never edit one), `session.ts` (password, 90-day sessions, 15-minute block after 5 failures), `vials.ts` (queries) and `http.ts` (`requireSession`, which every route except the login must call first).
+   - `src/app/api/` holds the routes. Every change answers with the whole list. `src/server/api.test.ts` calls them against a real temporary database.
+   - `src/hooks/use-vials.ts` is the client side; `vials.tsx`, `vial-form.tsx` and `login-form.tsx` are the screens.
 
 Conventions:
 - All percentages are entered as whole numbers (e.g. `50` for 50%) in the form and in model constructors; the models divide by 100 internally. Keep this when adding fields.

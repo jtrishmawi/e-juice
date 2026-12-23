@@ -1,11 +1,9 @@
-// import { Bottle } from "@/components/bottle";
-import { Calculator } from "@/components/calculator";
+import { HomeTabs } from "@/components/home-tabs";
 
 export default function Home() {
   return (
-    <div className="container relative">
-      <Calculator />
-      {/* <Bottle volume={70} base={40} nicotine={21} aroma={8} /> */}
+    <div className="container relative pb-8">
+      <HomeTabs />
     </div>
   );
 }

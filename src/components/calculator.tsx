@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { DEFAULT_BOTTLE_SIZE } from "@/hooks/use-bottle-sizes";
+import { inputValue, toNumber } from "@/lib/input-value";
 import { cn } from "@/lib/utils";
 import { BOOSTER_VOLUME, proposeVolume, Recipe } from "@/models/Recipe";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,12 +24,6 @@ import { CircleX, PlusCircle } from "lucide-react";
 import { useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod/v4";
-
-/** Inputs hold text. A blank one is missing, not 0. */
-const toNumber = (value: string | number) =>
-  typeof value === "string" && value.trim() === "" ? undefined : Number(value);
-
-const inputValue = z.union([z.string(), z.number()]).transform(toNumber);
 
 const positive = z
   .number({ error: "Saisissez un nombre." })
