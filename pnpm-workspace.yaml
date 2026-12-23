@@ -1,0 +1,6 @@
+# These scripts only check for or fetch a native binary; the prebuilt
+# platform packages are already installed as optional dependencies.
+allowBuilds:
+  "@tailwindcss/oxide": false
+  sharp: false
+  unrs-resolver: false
