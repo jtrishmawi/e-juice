@@ -1,0 +1,29 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Mes flacons me suivent partout"
+description = "Tarek se connecte avec un mot de passe, tient la liste de ses flacons, même entamés, et la retrouve sur chaque appareil."
+verify = "Un flacon entamé ajouté sur le téléphone apparaît sur l'ordinateur, et reste là après un déploiement."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-17"]
+okrs = []
+invariants = ["INV-3", "INV-5"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-mes-aromes/epic-mes-aromes.md"]
+after = ["1.1"]
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Ma bouteille vide mes flacons"
+description = "Tarek choisit un arôme de sa liste, confirme la bouteille, et le stock baisse. Une bouteille confirmée peut être annulée."
+verify = "Une bouteille confirmée fait baisser le reste du flacon, et son annulation le rend."
+covers = ["E02-REQ-18", "E02-REQ-19", "E02-REQ-20", "E02-REQ-21", "E02-REQ-22", "E02-REQ-23", "E02-REQ-24", "E02-REQ-25", "E02-REQ-26", "E02-REQ-27", "E02-REQ-28", "E02-REQ-29", "E02-REQ-30", "E02-REQ-31", "E02-REQ-32"]
+okrs = ["OKR-2"]
+invariants = ["INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-mes-aromes/epic-mes-aromes.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true

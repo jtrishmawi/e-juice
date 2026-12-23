@@ -66,6 +66,6 @@ Tarek se sert de l'appli pour chaque bouteille, et ses fonds de flacons servent 
 
 - Decision: 2026-12-23, ordre E01, E02, E03, et E04 à part, validé par Tarek dans le PRD.
 - Open question: OQ-1, le modèle du m5 connaît-il assez les arômes de Tarek. Un essai avec 5 ou 6 flacons, avant E03.
-- Open question: OQ-2, quel système d'authentification utiliser. L'architecture, avant E02.
+- Decision: 2026-12-23, OQ-2 tranchée par Tarek : un mot de passe unique pour le moment, une vraie authentification plus tard.
 - Open question: OQ-3, ce que TypeGPU permet sur le téléphone de Tarek. Un prototype, avant E04.
 - Parked: OQ-4, par quoi remplacer l'API du m5 si l'appli devient publique. Tarek, avant l'achat du domaine.
