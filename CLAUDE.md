@@ -6,16 +6,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Package manager is pnpm (see `pnpm-lock.yaml`). pnpm settings live in `pnpm-workspace.yaml`; pnpm no longer reads the `pnpm` field in `package.json`.
 
-- `pnpm dev` - Next.js dev server with Turbopack (http://localhost:3000)
-- `pnpm build` - production build
+- `pnpm dev` - Next.js dev server (http://localhost:3000)
+- `pnpm build` - production build, also typechecks but does not lint
 - `pnpm start` - serve the production build
-- `pnpm lint` - ESLint via `next lint` (flat config in `eslint.config.mjs`)
+- `pnpm lint` - ESLint (flat config in `eslint.config.mjs`)
+
+Deployed on Coolify through the `Dockerfile` (Node 26). Keep its pnpm version on the same major as local pnpm: pnpm 9 rejects `pnpm-workspace.yaml` without a `packages` field.
+
+Held back on purpose: ESLint 9 (the React, import and jsx-a11y plugins do not accept 10) and TypeScript 6.0 (`typescript-eslint` requires <6.1).
 
 There is no test runner configured. Verify UI changes in the browser via `pnpm dev`.
 
 ## Architecture
 
-A single-page Next.js 15 (App Router, React 19) app, UI in French. It is a calculator for mixing e-liquid ("liquide de cigarette electronique"): given a bottle size, target nicotine, base VG/PG ratio, and flavor dosages, it computes how much of each ingredient to add.
+A single-page Next.js 16 (App Router, React 19) app, UI in French. It is a calculator for mixing e-liquid ("liquide de cigarette electronique"): given a bottle size, target nicotine, base VG/PG ratio, and flavor dosages, it computes how much of each ingredient to add.
 
 Data flow:
 
