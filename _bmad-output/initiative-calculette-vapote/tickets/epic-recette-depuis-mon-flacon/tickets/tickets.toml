@@ -1,0 +1,29 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Le volume part de mon booster"
+description = "L'appli propose un volume total modifiable, déduit du booster ou de la bouteille, et donne le poids de chaque ingrédient."
+verify = "À 3 mg/mL avec un booster, l'appli affiche 66,7 mL et les poids, sans saisie du volume."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-17", "E01-REQ-18"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-3"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-recette-depuis-mon-flacon/epic-recette-depuis-mon-flacon.md"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "La bouteille montre où s'arrêter"
+description = "La bouteille empile les couches dans l'ordre de versement, avec ses graduations et un repère par ingrédient."
+verify = "À 3 mg/mL et 14 % d'arôme, les repères disent juste avant 10, juste avant 20, entre 60 et 70."
+covers = ["E01-REQ-12", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16"]
+okrs = ["OKR-1"]
+invariants = ["INV-3"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-recette-depuis-mon-flacon/epic-recette-depuis-mon-flacon.md"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true
