@@ -59,17 +59,15 @@ const tailwindTextColors = [
 ];
 
 export const Bottle = ({ className, batch = Batch({}) }: BottleProps) => {
-  const totalLiquids =
-    batch.volume.base + batch.volume.boost + batch.volume.flavors;
+  // The base fills what is left, so it goes negative when the rest does not fit.
+  const isOverfilled = batch.volume.base < 0;
   const totalHeight = batch.volume.total * (96 / 80);
-  const baseHeight = (batch.volume.base / totalHeight) * 100;
+  const baseHeight = (Math.max(batch.volume.base, 0) / totalHeight) * 100;
   const nicotineHeight = (batch.volume.boost / totalHeight) * 100;
   const aromaHeight = (batch.volume.flavors / totalHeight) * 100;
   const flavorsHeight = batch.flavors.map(
     (f) => (f.volume.total / batch.volume.flavors) * 100
   );
-
-  const isOverfilled = totalLiquids > batch.volume.total;
 
   return (
     <div

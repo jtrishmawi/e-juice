@@ -49,6 +49,20 @@ describe("Calculator", () => {
     expect(screen.getByText("Base: 65ml")).toBeTruthy();
   });
 
+  it("warns when flavors and booster do not fit in the bottle", async () => {
+    renderCalculator();
+    const warning = "la bouteille est trop petite !";
+
+    // 11 mL of booster leaves room for 64 mL of flavor, 85% of 75 mL.
+    fill("Dosage en %", "85");
+    expect(await screen.findByText("Base: 0ml")).toBeTruthy();
+    expect(screen.queryByText(warning)).toBeNull();
+
+    fill("Dosage en %", "100");
+    expect(await screen.findByText(warning)).toBeTruthy();
+    expect(screen.queryByText(/^Base:/)).toBeNull();
+  });
+
   it("adds a flavor", async () => {
     renderCalculator();
 
