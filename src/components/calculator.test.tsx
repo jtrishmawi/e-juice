@@ -44,6 +44,20 @@ const DEFAULT_ROWS = [
   "Base | 47,3 mL | 54,1 g | 76,2 g",
 ];
 
+/** Where to stop pouring, one line per ingredient. */
+const marks = () =>
+  screen.getAllByRole("listitem").map((item) => item.textContent);
+
+/** The layers of the drawing, from the bottom. */
+const layers = () =>
+  Array.from(document.querySelectorAll<HTMLElement>("[data-layer]"))
+    .map((layer) => ({
+      name: layer.dataset.layer,
+      bottom: parseFloat(layer.style.bottom),
+      height: parseFloat(layer.style.height),
+    }))
+    .sort((a, b) => a.bottom - b.bottom);
+
 const warning = () =>
   Array.from(
     document.querySelectorAll("[role=status] [data-slot=alert]"),
@@ -76,8 +90,72 @@ describe("Calculator", () => {
     expect(input("Nombre de boosters").value).toBe("1");
     expect(input(VOLUME).value).toBe("66.7");
     expect(rows()).toEqual(DEFAULT_ROWS);
-    expect(screen.getByText("Base: 47,3ml")).toBeTruthy();
     expect(warning()).toBe("");
+  });
+
+  it("shows where to stop pouring each ingredient", () => {
+    renderCalculator();
+
+    expect(marks()).toEqual([
+      "1. Arome 1 juste avant 10",
+      "2. Booster juste avant 20",
+      "3. Base entre 60 et 70",
+    ]);
+
+    // Too little to pour anything.
+    fill(VOLUME, "0.05");
+    expect(screen.queryByText("Où s'arrêter")).toBeNull();
+  });
+
+  it("gives each ingredient the color of its layer", () => {
+    renderCalculator();
+
+    const colors = (selector: string) =>
+      Array.from(
+        document.querySelectorAll(selector),
+        (element) => element.className.match(/bg-\w+-500/)?.[0]
+      );
+    const drawn = colors("[data-layer]");
+    expect(new Set(drawn).size).toBe(3);
+    expect(colors("li [aria-hidden]")).toEqual(drawn);
+  });
+
+  it("draws the layers in pouring order, to the scale of the bottle", () => {
+    renderCalculator();
+
+    const drawn = layers();
+    expect(drawn.map(({ name }) => name)).toEqual([
+      "Arome 1",
+      "Booster",
+      "Base",
+    ]);
+    // 9.33, 19.33 and 66.67 mL out of 75.
+    expect(drawn[0].bottom).toBe(0);
+    expect(drawn[1].bottom).toBeCloseTo(12.44);
+    expect(drawn[2].bottom).toBeCloseTo(25.78);
+    expect(drawn[2].bottom + drawn[2].height).toBeCloseTo(88.89);
+  });
+
+  it("draws a mark every 10 mL of the chosen bottle", () => {
+    renderCalculator();
+    const graduations = () =>
+      Array.from(
+        document.querySelectorAll("[data-graduation]"),
+        (mark) => mark.textContent
+      );
+
+    expect(graduations()).toEqual(["10", "20", "30", "40", "50", "60", "70"]);
+
+    fill(NEW_SIZE, "30");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter la taille" }));
+    expect(graduations()).toEqual(["10", "20", "30"]);
+    expect(marks()[2]).toBe("3. Base dépasse la bouteille");
+
+    // Too many marks to number them all.
+    fill(NEW_SIZE, "200");
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter la taille" }));
+    expect(graduations()).toHaveLength(20);
+    expect(graduations().filter(Boolean)).toEqual(["50", "100", "150", "200"]);
   });
 
   it("prepares less liquid when the volume is lowered", () => {
@@ -123,7 +201,7 @@ describe("Calculator", () => {
       "Arome 1",
       "Base",
     ]);
-    expect(screen.queryByText(/^Nicotine:/)).toBeNull();
+    expect(marks()).toEqual(["1. Arome 1 juste après 10", "2. Base après 70"]);
     expect(screen.queryByLabelText("Nombre de boosters")).toBeNull();
   });
 
@@ -195,7 +273,8 @@ describe("Calculator", () => {
     fill("Dosage en %", "90");
     expect(warning()).toMatch(/ne tiennent pas dans 66,7 mL/);
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByText(/^Base:/)).toBeNull();
+    expect(layers()).toEqual([]);
+    expect(screen.getByText("Pas de recette")).toBeTruthy();
 
     fill("Dosage en %", "14");
     fill(NICOTINE, "25");
@@ -227,8 +306,10 @@ describe("Calculator", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Ajouter un arôme" }));
 
-    expect(await screen.findByText("Arome 2: 0,0ml")).toBeTruthy();
-    expect(screen.getAllByLabelText("Dosage en %")).toHaveLength(2);
+    expect(await screen.findAllByLabelText("Dosage en %")).toHaveLength(2);
+    expect(rows()[1]).toMatch(/^Arome 2 \| 0,0 mL/);
+    // Nothing to pour yet, so nowhere to stop.
+    expect(marks()).toHaveLength(3);
   });
 
   it("uses the booster set in advanced mode", () => {
@@ -240,7 +321,7 @@ describe("Calculator", () => {
     fill(label, "9");
 
     expect(input(VOLUME).value).toBe("30");
-    expect(screen.getByText("Nicotine: 10,0ml")).toBeTruthy();
+    expect(rows()[1]).toMatch(/^Booster \| 10,0 mL/);
   });
 
   it("ignores the boosters without nicotine", () => {

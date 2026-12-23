@@ -287,7 +287,8 @@ export const Calculator = () => {
             />
           </Fieldset>
           <Bottle
-            batch={recipe && !recipe.error ? recipe.batch : undefined}
+            steps={recipe && !recipe.error ? recipe.steps : undefined}
+            bottleSize={values.bottle_size ?? DEFAULT_BOTTLE_SIZE}
             className="order-first md:order-none"
           />
           <RecipeCard

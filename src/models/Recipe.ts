@@ -4,7 +4,7 @@ import { Batch, BatchType } from "./Batch";
 export const BOOSTER_VOLUME = 10;
 
 /** Smallest quantity the display shows, in mL. */
-const VISIBLE_VOLUME = 0.05;
+export const VISIBLE_VOLUME = 0.05;
 
 export interface RecipeData {
   /** In mL. */
@@ -20,9 +20,12 @@ export interface RecipeData {
 }
 
 export interface PouringStep {
+  kind: "flavor" | "booster" | "base";
   name: string;
   /** In mL. */
   volume: number;
+  /** Everything poured so far, in mL. */
+  level: number;
   /** In grams. */
   weight: number;
   /** Everything poured so far, in grams. */
@@ -64,17 +67,30 @@ export const proposeVolume = ({
 
 const getSteps = (batch: BatchType): PouringStep[] => {
   const liquids = [
-    ...batch.flavors,
+    ...batch.flavors.map((flavor, index) => ({
+      ...flavor,
+      kind: "flavor" as const,
+      name: flavor.name.trim() || `Arôme ${index + 1}`,
+    })),
     ...(batch.boost.volume.total > 0
-      ? [{ ...batch.boost, name: "Booster" }]
+      ? [{ ...batch.boost, kind: "booster" as const, name: "Booster" }]
       : []),
-    { ...batch.base, name: "Base" },
+    { ...batch.base, kind: "base" as const, name: "Base" },
   ];
 
+  let level = 0;
   let pouredWeight = 0;
-  return liquids.map(({ name, volume, weight }) => {
+  return liquids.map(({ kind, name, volume, weight }) => {
+    level += volume.total;
     pouredWeight += weight.total;
-    return { name, volume: volume.total, weight: weight.total, pouredWeight };
+    return {
+      kind,
+      name,
+      volume: volume.total,
+      level,
+      weight: weight.total,
+      pouredWeight,
+    };
   });
 };
 

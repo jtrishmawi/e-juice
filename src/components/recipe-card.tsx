@@ -99,8 +99,8 @@ export const RecipeCard = ({
           <TableBody>
             {recipe.steps.map((step, index) => (
               <TableRow key={index}>
-                <TableHead scope="row" className="whitespace-normal">
-                  {step.name.trim() || `Arôme ${index + 1}`}
+                <TableHead scope="row" className="whitespace-normal wrap-anywhere">
+                  {step.name}
                 </TableHead>
                 <TableCell className="text-right tabular-nums">
                   {`${formatDecimal(step.volume)} mL`}

@@ -34,7 +34,8 @@ Data flow:
    - `Batch.ts` computes the quantities for a given volume. `Batch(data)` builds a `BatchInstance`, which creates one `Boost`, one `Flavor` per flavor, and a `Base` sized to fill the remainder: `batch_volume - (flavors + boost)`. It returns a plain object (`volume`, `weight`, `base`, `boost`, `flavors`) that `BatchType` is derived from.
    - `Liquid.ts` holds the shared math: `volume` and `weight` getters with PG/VG splits, where PG is always whatever VG leaves. Models keep exact values; only the display rounds, with `formatDecimal` (`src/lib/utils.ts`). `Base`, `Boost` and `Flavor` extend it and only differ in how their volume is computed.
    - `constants.ts` holds the density factors `VG = 1.249` and `PG = 1.0361`, used to turn volumes into weights.
-4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It takes a `BatchType` and stacks colored segments (base, nicotine, flavors) by proportional height. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
+   - `graduations.ts` places a level on the bottle's marks, one every 10 mL ("juste avant 10", "entre 60 et 70").
+4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It stacks the pouring steps of the recipe from the bottom, to the scale of the chosen bottle, next to its marks and the level to stop at for each ingredient. The drawing is hidden from screen readers, which get the list. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
 5. `src/hooks/use-bottle-sizes.ts` keeps the user's bottle sizes in `localStorage`; `bottle-size-field.tsx` lets them pick or add one.
 
 Conventions:
@@ -43,7 +44,3 @@ Conventions:
 - `src/components/ui/` is shadcn/ui (style `new-york`, lucide icons, Radix primitives). Add new shadcn components there rather than hand-writing equivalents. `src/components/ui/fieldset.tsx` is a project-specific wrapper that renders a Card on desktop and a Collapsible on mobile (via `src/hooks/use-media-query.tsx`).
 - Theming: `next-themes` via `src/components/theme-provider.tsx` and `mode-toggle.tsx`; Tailwind v4 (`@tailwindcss/postcss`) with global styles in `src/app/globals.css`.
 - Path alias `@/*` maps to `src/*`.
-
-## Gotchas
-
-- `bottle.tsx` builds `h-${...}` with a computed number; Tailwind cannot see dynamically built class names, so that height is not generated.

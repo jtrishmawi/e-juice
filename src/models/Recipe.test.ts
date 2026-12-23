@@ -45,6 +45,22 @@ describe("Recipe", () => {
     ]);
   });
 
+  it("tells the level reached after each ingredient", () => {
+    const levels = feasible().steps.map(({ level }) => round(level));
+    expect(levels).toEqual([9.3, 19.3, 66.7]);
+  });
+
+  it("numbers the flavors that have no name", () => {
+    const flavor = { dosage: 5, vg_percentage: 50 };
+    const { steps } = feasible({
+      flavors: [
+        { ...flavor, name: "Fraise" },
+        { ...flavor, name: " " },
+      ],
+    });
+    expect(steps[1].name).toBe("Arôme 2");
+  });
+
   it("scales every ingredient down with the volume", () => {
     expect(table({ batch_volume: 50 })).toEqual([
       ["Fraise", 7, 8, 8],
