@@ -18,12 +18,13 @@ import { inputValue } from "@/lib/input-value";
 import {
   DEFAULT_VG_PERCENTAGE,
   Vial,
+  VialChange,
   VialData,
   vialSchema,
 } from "@/models/Vial";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronDownIcon } from "lucide-react";
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -47,8 +48,11 @@ type VialFormProps = {
   /** A new one when it is missing. */
   vial?: Vial;
   title: ReactNode;
-  /** Returns the reason when it could not be saved. */
-  onSave: (vial: VialData) => Promise<string | undefined>;
+  /**
+   * Returns the reason when it could not be saved. What is left is missing when
+   * it was not changed.
+   */
+  onSave: (vial: VialChange) => Promise<string | undefined>;
   onCancel: () => void;
 };
 
@@ -66,13 +70,21 @@ export const VialForm = ({ vial, title, onSave, onCancel }: VialFormProps) => {
       vg_percentage: vial?.vg_percentage ?? DEFAULT_VG_PERCENTAGE,
     },
   });
-  const { control, formState, handleSubmit } = form;
-  const { isSubmitting } = formState;
+  const { control, formState, handleSubmit, resetField } = form;
+  const { isSubmitting, dirtyFields } = formState;
+  const isRemainingKept = !!vial && !dirtyFields.remaining;
+
+  // A bottle can take some while the form is open.
+  const remaining = vial?.remaining;
+  useEffect(() => {
+    if (isRemainingKept) resetField("remaining", { defaultValue: remaining });
+  }, [remaining, isRemainingKept, resetField]);
 
   const submit = handleSubmit(
     async (data) => {
       setError("");
-      setError((await onSave(data)) ?? "");
+      const change = isRemainingKept ? { ...data, remaining: undefined } : data;
+      setError((await onSave(change)) ?? "");
     },
     // Its message would stay out of sight.
     (errors) => {

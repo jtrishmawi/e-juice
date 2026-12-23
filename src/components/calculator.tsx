@@ -1,7 +1,9 @@
 "use client";
 
 import { Bottle } from "@/components/bottle";
+import { BottleCard } from "@/components/bottle-card";
 import { BottleSizeField } from "@/components/bottle-size-field";
+import { FlavorSelect } from "@/components/flavor-select";
 import { RecipeCard } from "@/components/recipe-card";
 import { Button } from "@/components/ui/button";
 import { Fieldset } from "@/components/ui/fieldset";
@@ -16,9 +18,11 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { DEFAULT_BOTTLE_SIZE } from "@/hooks/use-bottle-sizes";
+import { Stock } from "@/hooks/use-stock";
 import { inputValue, toNumber } from "@/lib/input-value";
 import { cn } from "@/lib/utils";
 import { BOOSTER_VOLUME, proposeVolume, Recipe } from "@/models/Recipe";
+import { FlavorStock } from "@/models/Stock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleX, PlusCircle } from "lucide-react";
 import { useState } from "react";
@@ -46,6 +50,8 @@ const flavorSchema = z.object({
   name: z.string(),
   dosage: percentage,
   vg_percentage: percentage,
+  /** The flavor picked from the list, if it was. */
+  stock: z.object({ name: z.string(), brand: z.string() }).nullable(),
 });
 
 /** What the calculation needs. */
@@ -86,7 +92,7 @@ const DEFAULT_VALUES: FormValues = {
   base_vg_percentage: 50,
   nicotin_concentration: 20,
   nicotin_vg_percentage: 50,
-  flavors: [{ name: "Arome 1", dosage: 14, vg_percentage: 50 }],
+  flavors: [{ name: "Arome 1", dosage: 14, vg_percentage: 50, stock: null }],
 };
 
 type NicotineValue = Partial<Pick<FormValues, "batch_nicotin_concentration">>;
@@ -107,7 +113,13 @@ const parseRecipe = (values: NicotineValue) =>
       : values
   ).data;
 
-export const Calculator = () => {
+type CalculatorProps = {
+  /** The recipe works without it. */
+  stock?: Stock;
+  onConnect?: () => void;
+};
+
+export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => {
   const [isSimpleMode, setIsSimpleMode] = useState(true);
   // Keeps the field blank while a new volume is being typed.
   const [isVolumeCleared, setIsVolumeCleared] = useState(false);
@@ -134,6 +146,14 @@ export const Calculator = () => {
 
   const resetVolume = () =>
     setValue("batch_volume", "", { shouldValidate: true });
+
+  const pickFlavor = (index: number, { name, brand, vial }: FlavorStock) => {
+    const options = { shouldValidate: true };
+    setValue(`flavors.${index}.name`, name, options);
+    setValue(`flavors.${index}.dosage`, vial.dosage, options);
+    setValue(`flavors.${index}.vg_percentage`, vial.vg_percentage, options);
+    setValue(`flavors.${index}.stock`, { name, brand });
+  };
 
   /** An invalid value would block the recipe from a field that is not shown. */
   const resetInvalidAdvancedValues = () => {
@@ -291,13 +311,43 @@ export const Calculator = () => {
             bottleSize={values.bottle_size ?? DEFAULT_BOTTLE_SIZE}
             className="order-first md:order-none"
           />
+          {stock && (
+            <BottleCard
+              stock={stock}
+              data={data}
+              recipe={recipe}
+              onVolumeChange={(volume) =>
+                setValue("batch_volume", String(volume), {
+                  shouldValidate: true,
+                })
+              }
+              onReplace={([first, ...others], flavor) => {
+                pickFlavor(first, flavor);
+                if (others.length > 0) remove(others);
+              }}
+              onConnect={onConnect}
+              className="order-first md:order-none"
+            />
+          )}
 
           <Fieldset title="Aromes" description="ajoutez des aromes">
             {fields.map((field, index) => (
               <div
                 key={field.id}
-                className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-end border border-accent rounded-sm p-4"
+                className="flex flex-col sm:flex-row sm:flex-wrap gap-2 items-stretch sm:items-end border border-accent rounded-sm p-4"
               >
+                {stock?.vials && (
+                  <FlavorSelect
+                    vials={stock.vials}
+                    value={values.flavors?.[index]?.stock}
+                    onPick={(flavor) =>
+                      flavor
+                        ? pickFlavor(index, flavor)
+                        : setValue(`flavors.${index}.stock`, null)
+                    }
+                    className="sm:basis-full"
+                  />
+                )}
                 <FormField
                   control={control}
                   name={`flavors.${index}.name`}
@@ -305,7 +355,14 @@ export const Calculator = () => {
                     <FormItem>
                       <FormLabel>Nom de l&apos;arome</FormLabel>
                       <FormControl>
-                        <Input {...field} />
+                        <Input
+                          {...field}
+                          onChange={(event) => {
+                            field.onChange(event);
+                            // It is not the flavor of the list anymore.
+                            setValue(`flavors.${index}.stock`, null);
+                          }}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -367,6 +424,7 @@ export const Calculator = () => {
                           name: `Arome ${fields.length + 1}`,
                           dosage: 0,
                           vg_percentage: 50,
+                          stock: null,
                         })
                       }
                       className={cn(

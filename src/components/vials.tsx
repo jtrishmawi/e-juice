@@ -1,5 +1,6 @@
 "use client";
 
+import { BottleHistory, getBottleName } from "@/components/bottle-history";
 import { LoginForm } from "@/components/login-form";
 import {
   AlertDialog,
@@ -14,15 +15,11 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { VialForm } from "@/components/vial-form";
-import { useVials } from "@/hooks/use-vials";
-import { sortVials, Vial, VialData } from "@/models/Vial";
+import { Stock } from "@/hooks/use-stock";
+import { formatNumber } from "@/lib/utils";
+import { Bottle } from "@/models/Bottle";
+import { getFlavorName, sortVials, Vial, VialChange } from "@/models/Vial";
 import { useEffect, useId, useRef, useState } from "react";
-
-const formatNumber = (value: number) =>
-  value.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-
-const getFlavorName = ({ name, brand }: Vial) =>
-  brand ? `${name}, ${brand}` : name;
 
 /** Two vials can hold the same flavor: what is left tells them apart. */
 const getVialName = (vial: Vial) =>
@@ -31,29 +28,46 @@ const getVialName = (vial: Vial) =>
 const getNewest = (vials: Vial[]) =>
   vials.reduce((newest, vial) => (vial.id > newest.id ? vial : newest));
 
-export const Vials = () => {
-  const { status, vials, retry, connect, disconnect, change } = useVials();
+/** What the dialog asks about: a vial to delete, or a bottle to cancel. */
+type Removal = {
+  path: string;
+  question: string;
+  description: string;
+  confirmLabel: string;
+  pendingLabel: string;
+  keepLabel: string;
+  doneMessage: string;
+  /** Gets the focus back when nothing is removed. */
+  buttonId: string;
+  /** Gets the focus once it is removed. */
+  titleId: string;
+};
+
+export const Vials = ({ stock }: { stock: Stock }) => {
+  const { status, vials, bottles, retry, connect, disconnect, change } = stock;
   /** The id of the vial in the form, or a new one. */
   const [editing, setEditing] = useState<number | "new">();
   /** Read out by screen readers. */
   const [message, setMessage] = useState("");
   /** Next to the buttons of a vial, or on top of the list. */
   const [failure, setFailure] = useState<{ vialId?: number; text: string }>();
-  const [toDelete, setToDelete] = useState<Vial>();
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
+  const [removal, setRemoval] = useState<Removal>();
+  const [isRemovalOpen, setIsRemovalOpen] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState("");
   const [focused, setFocused] = useState<{ id: string }>();
   /** Same as `editing`, for what goes on after an answer. */
   const openedForm = useRef<number | "new">(undefined);
   const isBusy = useRef(false);
-  const isDeleted = useRef(false);
+  const isRemoved = useRef(false);
 
   const prefix = useId();
   const loginTitle = `${prefix}-login`;
   const listTitle = `${prefix}-list`;
   const pastTitle = `${prefix}-past`;
+  const bottlesTitle = `${prefix}-bottles`;
   const addButton = `${prefix}-add`;
+  const cancelButton = (id: number) => `${prefix}-cancel-${id}`;
   const vialTitle = (id: number) => `${prefix}-title-${id}`;
   const editButton = (id: number) => `${prefix}-edit-${id}`;
   const deleteButton = (id: number) => `${prefix}-delete-${id}`;
@@ -105,7 +119,7 @@ export const Vials = () => {
     setFailure({ text: error });
   };
 
-  const add = async (data: VialData) => {
+  const add = async (data: VialChange) => {
     const result = await change("/api/vials", "POST", data);
     if ("error" in result) return reportFailedSave("new", result.error);
 
@@ -114,7 +128,7 @@ export const Vials = () => {
     closeForm("new", added.remaining > 0 ? vialTitle(added.id) : listTitle);
   };
 
-  const update = async (id: number, data: VialData) => {
+  const update = async (id: number, data: VialChange) => {
     const result = await change(`/api/vials/${id}`, "PUT", data);
     if ("error" in result) {
       // The form goes away with its vial.
@@ -148,27 +162,55 @@ export const Vials = () => {
       if (vial.remaining === 0) focus(vialTitle(getNewest(result.vials).id));
     });
 
-  const askToDelete = (vial: Vial) => {
+  const askToRemove = (target: Removal) => {
     setMessage("");
     setFailure(undefined);
-    setDeleteError("");
-    setToDelete(vial);
-    isDeleted.current = false;
-    setIsDeleteOpen(true);
+    setRemovalError("");
+    setRemoval(target);
+    isRemoved.current = false;
+    setIsRemovalOpen(true);
   };
 
-  const confirmDelete = (vial: Vial) =>
+  const askToDelete = (vial: Vial) =>
+    askToRemove({
+      path: `/api/vials/${vial.id}`,
+      question: `Supprimer ${getVialName(vial)} ?`,
+      description:
+        "Ce flacon sera supprimé pour de bon. S'il est vide, modifiez plutôt son reste à 0 pour retrouver l'arôme plus tard.",
+      confirmLabel: "Supprimer",
+      pendingLabel: "Suppression…",
+      keepLabel: "Annuler",
+      doneMessage: `${vial.name} supprimé.`,
+      buttonId: deleteButton(vial.id),
+      titleId: listTitle,
+    });
+
+  const askToCancel = (bottle: Bottle) =>
+    askToRemove({
+      path: `/api/bottles/${bottle.id}`,
+      question: `Annuler ${getBottleName(bottle)} ?`,
+      description:
+        "Elle quittera l'historique, et ce qu'elle a pris reviendra dans vos flacons.",
+      confirmLabel: "Annuler la bouteille",
+      pendingLabel: "Annulation…",
+      keepLabel: "Garder",
+      doneMessage: "Bouteille annulée.",
+      buttonId: cancelButton(bottle.id),
+      titleId: bottlesTitle,
+    });
+
+  const confirmRemoval = ({ path }: Removal) =>
     once(async () => {
-      setDeleteError("");
-      setIsDeleting(true);
-      const result = await change(`/api/vials/${vial.id}`, "DELETE");
-      setIsDeleting(false);
+      setRemovalError("");
+      setIsRemoving(true);
+      const result = await change(path, "DELETE");
+      setIsRemoving(false);
       if ("error" in result && !result.isGone) {
-        setDeleteError(result.error);
+        setRemovalError(result.error);
         return;
       }
-      isDeleted.current = true;
-      setIsDeleteOpen(false);
+      isRemoved.current = true;
+      setIsRemovalOpen(false);
     });
 
   const leave = () =>
@@ -383,15 +425,22 @@ export const Vials = () => {
               </CardContent>
             </Card>
           )}
+
+          <BottleHistory
+            bottles={bottles ?? []}
+            titleId={bottlesTitle}
+            getCancelButtonId={cancelButton}
+            onCancel={askToCancel}
+          />
         </div>
       )}
 
       <AlertDialog
         // Comes back after the login, which it would cover.
-        open={isDeleteOpen && !isExpired}
+        open={isRemovalOpen && !isExpired}
         onOpenChange={(open) => {
           // Too late to cancel.
-          if (!isDeleting) setIsDeleteOpen(open);
+          if (!isRemoving) setIsRemovalOpen(open);
         }}
       >
         <AlertDialogContent
@@ -401,42 +450,41 @@ export const Vials = () => {
               focus(loginTitle);
               return;
             }
-            if (!toDelete) return;
-            if (isDeleted.current) {
+            if (!removal) return;
+            if (isRemoved.current) {
               // Said once the dialog no longer hides the page.
-              setMessage(`${toDelete.name} supprimé.`);
-              focus(listTitle);
+              setMessage(removal.doneMessage);
+              focus(removal.titleId);
             } else {
-              focus(deleteButton(toDelete.id));
+              focus(removal.buttonId);
             }
           }}
         >
           <AlertDialogHeader>
             <AlertDialogTitle className="wrap-anywhere">
-              {toDelete && `Supprimer ${getVialName(toDelete)} ?`}
+              {removal?.question}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Ce flacon sera supprimé pour de bon. S&apos;il est vide, modifiez
-              plutôt son reste à 0 pour retrouver l&apos;arôme plus tard.
+              {removal?.description}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p role="alert" className="text-destructive text-sm empty:hidden">
-            {deleteError}
+            {removalError}
           </p>
           <AlertDialogFooter>
-            <AlertDialogCancel aria-disabled={isDeleting}>
-              Annuler
+            <AlertDialogCancel aria-disabled={isRemoving}>
+              {removal?.keepLabel}
             </AlertDialogCancel>
             <AlertDialogAction
-              aria-disabled={isDeleting}
+              aria-disabled={isRemoving}
               className={buttonVariants({ variant: "destructive" })}
               onClick={(event) => {
                 // Stays open until the server has answered.
                 event.preventDefault();
-                if (toDelete) void confirmDelete(toDelete);
+                if (removal) void confirmRemoval(removal);
               }}
             >
-              {isDeleting ? "Suppression…" : "Supprimer"}
+              {isRemoving ? removal?.pendingLabel : removal?.confirmLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

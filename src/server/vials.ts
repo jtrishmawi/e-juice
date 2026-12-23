@@ -1,5 +1,5 @@
-import { Vial, VialData } from "@/models/Vial";
-import { getDatabase } from "./database";
+import { Vial, VialChange, VialData } from "@/models/Vial";
+import { getDatabase, transact } from "./database";
 
 export const listVials = (): Vial[] =>
   getDatabase()
@@ -19,16 +19,33 @@ export const addVial = (vial: VialData) => {
     .run({ ...vial });
 };
 
+/** No bottle finished a vial that holds something again. */
+export const forgetRefilledVials = () => {
+  getDatabase().exec(
+    `UPDATE withdrawals SET is_finished = 0
+     WHERE is_finished = 1
+       AND vial_id IN (SELECT id FROM vials WHERE remaining > 0)`
+  );
+};
+
 /** These return whether the vial exists. */
-export const updateVial = (id: number, vial: VialData) =>
-  getDatabase()
-    .prepare(
-      `UPDATE vials
-       SET name = :name, brand = :brand, size = :size, remaining = :remaining,
-           dosage = :dosage, vg_percentage = :vg_percentage
-       WHERE id = :id`
-    )
-    .run({ ...vial, id }).changes > 0;
+export const updateVial = (id: number, vial: VialChange) => {
+  let isFound = false;
+  transact(() => {
+    isFound =
+      getDatabase()
+        .prepare(
+          `UPDATE vials
+           SET name = :name, brand = :brand, size = :size,
+               remaining = min(:size, coalesce(:remaining, remaining)),
+               dosage = :dosage, vg_percentage = :vg_percentage
+           WHERE id = :id`
+        )
+        .run({ ...vial, remaining: vial.remaining ?? null, id }).changes > 0;
+    forgetRefilledVials();
+  });
+  return isFound;
+};
 
 export const deleteVial = (id: number) =>
   getDatabase().prepare("DELETE FROM vials WHERE id = ?").run(id).changes > 0;

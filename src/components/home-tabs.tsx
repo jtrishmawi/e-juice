@@ -3,7 +3,8 @@
 import { Calculator } from "@/components/calculator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Vials } from "@/components/vials";
-import { useState } from "react";
+import { useStock } from "@/hooks/use-stock";
+import { useRef, useState } from "react";
 
 const PANEL =
   "rounded-md focus-visible:ring-ring/50 focus-visible:ring-[3px]";
@@ -14,21 +15,16 @@ const PANEL =
  */
 export const HomeTabs = () => {
   const [tab, setTab] = useState("recipe");
-  const [areVialsNeeded, setAreVialsNeeded] = useState(false);
+  const vialsTab = useRef<HTMLButtonElement>(null);
+  const stock = useStock();
 
   return (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => {
-        setTab(value);
-        if (value === "vials") setAreVialsNeeded(true);
-      }}
-    >
+    <Tabs value={tab} onValueChange={setTab}>
       <TabsList aria-label="Sections">
         <TabsTrigger value="recipe" className="px-4">
           Recette
         </TabsTrigger>
-        <TabsTrigger value="vials" className="px-4">
+        <TabsTrigger ref={vialsTab} value="vials" className="px-4">
           Mes arômes
         </TabsTrigger>
       </TabsList>
@@ -39,7 +35,13 @@ export const HomeTabs = () => {
         hidden={tab !== "recipe"}
         className={PANEL}
       >
-        <Calculator />
+        <Calculator
+          stock={stock}
+          onConnect={() => {
+            setTab("vials");
+            vialsTab.current?.focus();
+          }}
+        />
       </TabsContent>
       <TabsContent
         forceMount
@@ -47,7 +49,7 @@ export const HomeTabs = () => {
         hidden={tab !== "vials"}
         className={PANEL}
       >
-        {areVialsNeeded && <Vials />}
+        <Vials stock={stock} />
       </TabsContent>
     </Tabs>
   );

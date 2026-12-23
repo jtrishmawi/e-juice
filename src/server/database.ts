@@ -21,12 +21,51 @@ const MIGRATIONS = [
      expires_at INTEGER NOT NULL
    ) STRICT;
    CREATE TABLE failed_logins (failed_at INTEGER NOT NULL) STRICT;`,
+  // The key comes from the screen, to tell a repeated request from a new one.
+  // A withdrawal outlives its vial, to keep which bottle finished it.
+  `CREATE TABLE bottles (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     key TEXT NOT NULL UNIQUE,
+     confirmed_at INTEGER NOT NULL,
+     proposed_volume REAL NOT NULL,
+     volume REAL NOT NULL,
+     nicotine REAL NOT NULL
+   ) STRICT;
+   CREATE TABLE ingredients (
+     bottle_id INTEGER NOT NULL REFERENCES bottles ON DELETE CASCADE,
+     position INTEGER NOT NULL,
+     kind TEXT NOT NULL,
+     name TEXT NOT NULL,
+     brand TEXT NOT NULL,
+     volume REAL NOT NULL,
+     PRIMARY KEY (bottle_id, position)
+   ) STRICT;
+   CREATE TABLE withdrawals (
+     bottle_id INTEGER NOT NULL,
+     position INTEGER NOT NULL,
+     vial_id INTEGER NOT NULL,
+     volume REAL NOT NULL,
+     is_finished INTEGER NOT NULL,
+     PRIMARY KEY (bottle_id, position, vial_id),
+     FOREIGN KEY (bottle_id, position) REFERENCES ingredients ON DELETE CASCADE
+   ) STRICT;`,
 ];
 
-const migrate = (database: DatabaseSync) => {
-  // Takes the write lock first: two versions can overlap during a deployment.
+/** Does all of it or nothing. Takes the write lock first. */
+const inTransaction = (database: DatabaseSync, action: () => void) => {
   database.exec("BEGIN IMMEDIATE");
   try {
+    action();
+    database.exec("COMMIT");
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+};
+
+// Two versions can overlap during a deployment, hence the transaction.
+const migrate = (database: DatabaseSync) =>
+  inTransaction(database, () => {
     const version = Number(
       database.prepare("PRAGMA user_version").get()?.user_version
     );
@@ -35,12 +74,7 @@ const migrate = (database: DatabaseSync) => {
     if (version < MIGRATIONS.length) {
       database.exec(`PRAGMA user_version = ${MIGRATIONS.length}`);
     }
-    database.exec("COMMIT");
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-};
+  });
 
 let database: DatabaseSync | undefined;
 
@@ -55,3 +89,6 @@ export const getDatabase = () => {
   }
   return database;
 };
+
+export const transact = (action: () => void) =>
+  inTransaction(getDatabase(), action);

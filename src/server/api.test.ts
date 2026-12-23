@@ -1,3 +1,4 @@
+import type { Bottle } from "@/models/Bottle";
 import type { Vial } from "@/models/Vial";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,6 +30,8 @@ const start = async () => {
     vials: await import("@/app/api/vials/route"),
     vial: await import("@/app/api/vials/[id]/route"),
     purchase: await import("@/app/api/vials/[id]/purchase/route"),
+    bottles: await import("@/app/api/bottles/route"),
+    bottle: await import("@/app/api/bottles/[id]/route"),
     stop: (await import("./database")).getDatabase,
   };
 };
@@ -297,5 +300,266 @@ describe("vials", () => {
     );
     expect(update.status).toBe(404);
     expect(await listWith(cookie)).toHaveLength(1);
+  });
+});
+
+describe("bottles", () => {
+  const KEY = "4b1c7a52-0d5e-4f0c-9a34-5f1d2c3b4a59";
+  const OTHER_KEY = "9e2f6d1a-7c3b-4e8d-8f21-0a1b2c3d4e5f";
+  const FLAVOR = 9.333333333333334;
+
+  const bottle = (key = KEY, flavor = {}) => ({
+    key,
+    proposed_volume: 66.66666666666667,
+    volume: 66.66666666666667,
+    nicotine: 3,
+    ingredients: [
+      {
+        kind: "flavor",
+        name: "Fraise",
+        brand: "Kung Fruits",
+        volume: FLAVOR,
+        is_from_stock: true,
+        ...flavor,
+      },
+      {
+        kind: "base",
+        name: "Base",
+        brand: "",
+        volume: 47.333333333333336,
+        is_from_stock: false,
+      },
+    ],
+  });
+
+  const confirm = async (cookie: string, body: unknown = bottle()) =>
+    (await server.bottles.POST(request("POST", body, cookie))).status;
+
+  const cancel = async (cookie: string, id: number) =>
+    (
+      await server.bottle.DELETE(
+        request("DELETE", undefined, cookie),
+        forVial(id)
+      )
+    ).status;
+
+  const bottlesWith = async (cookie: string) => {
+    const response = await server.vials.GET(request("GET", undefined, cookie));
+    return ((await response.json()) as { bottles: Bottle[] }).bottles;
+  };
+
+  const remainingWith = async (cookie: string) =>
+    (await listWith(cookie)).map(({ remaining }) => remaining);
+
+  const addVials = async (cookie: string, ...remaining: number[]) => {
+    for (const value of remaining) {
+      await add(cookie, { ...FRAISE, remaining: value });
+    }
+  };
+
+  it("needs the password", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    expect(await confirm("")).toBe(401);
+    expect(await confirm(cookie)).toBe(200);
+    const [{ id }] = await bottlesWith(cookie);
+    expect(await cancel("", id)).toBe(401);
+    expect(await bottlesWith(cookie)).toHaveLength(1);
+  });
+
+  it("keeps the bottle and takes the flavor from the stock", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    await add(cookie, { ...FRAISE, name: "Citron" });
+    await confirm(cookie);
+
+    expect(await remainingWith(cookie)).toEqual([20.67, 12]);
+    expect(await bottlesWith(cookie)).toEqual([
+      {
+        id: expect.any(Number),
+        key: KEY,
+        confirmed_at: START.getTime(),
+        proposed_volume: 66.66666666666667,
+        volume: 66.66666666666667,
+        nicotine: 3,
+        ingredients: [
+          {
+            kind: "flavor",
+            name: "Fraise",
+            brand: "Kung Fruits",
+            volume: FLAVOR,
+            finished_vials: 0,
+          },
+          {
+            kind: "base",
+            name: "Base",
+            brand: "",
+            volume: 47.333333333333336,
+            finished_vials: 0,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("finishes the started vial first, and remembers it", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30, 6);
+    await confirm(cookie);
+
+    expect(await remainingWith(cookie)).toEqual([26.67, 0]);
+    const [{ id, ingredients }] = await bottlesWith(cookie);
+    expect(ingredients.map((one) => one.finished_vials)).toEqual([1, 0]);
+    const [, started] = await listWith(cookie);
+    expect(
+      server
+        .stop()
+        .prepare("SELECT bottle_id FROM withdrawals WHERE vial_id = ? AND is_finished = 1")
+        .get(started.id)
+    ).toEqual({ bottle_id: id });
+  });
+
+  it("empties what is not enough, and gives back only that", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 6);
+    await confirm(cookie);
+    expect(await remainingWith(cookie)).toEqual([0]);
+
+    const [{ id }] = await bottlesWith(cookie);
+    expect(await cancel(cookie, id)).toBe(200);
+    expect(await remainingWith(cookie)).toEqual([6]);
+    expect(await bottlesWith(cookie)).toEqual([]);
+    expect(await cancel(cookie, id)).toBe(404);
+    expect(await remainingWith(cookie)).toEqual([6]);
+  });
+
+  it("forgets who finished a vial that is not empty anymore", async () => {
+    const cookie = await connect();
+    await add(cookie, { ...FRAISE, size: 10, remaining: 10 });
+    await confirm(cookie, bottle(KEY, { volume: 5 }));
+    vi.setSystemTime(START.getTime() + DAY);
+    await confirm(cookie, bottle(OTHER_KEY, { volume: 5 }));
+    const finished = async () =>
+      (await bottlesWith(cookie)).map((one) => one.ingredients[0].finished_vials);
+    expect(await finished()).toEqual([1, 0]);
+
+    const [, first] = await bottlesWith(cookie);
+    await cancel(cookie, first.id);
+    expect(await remainingWith(cookie)).toEqual([5]);
+    expect(await finished()).toEqual([0]);
+  });
+
+  it("empties a vial for two ingredients of the same flavor", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 6, 30);
+    const { ingredients, ...rest } = bottle(KEY, { volume: 5 });
+    await confirm(cookie, {
+      ...rest,
+      ingredients: [ingredients[0], ingredients[0]],
+    });
+    expect(await remainingWith(cookie)).toEqual([0, 26]);
+    const [{ id }] = await bottlesWith(cookie);
+    await cancel(cookie, id);
+    expect(await remainingWith(cookie)).toEqual([6, 30]);
+  });
+
+  it("leaves what is left alone when a change does not mention it", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    await confirm(cookie);
+    const [{ id }] = await listWith(cookie);
+    const { remaining: _, ...others } = FRAISE;
+    await server.vial.PUT(
+      request("PUT", { ...others, dosage: 12 }, cookie),
+      forVial(id)
+    );
+    expect(await listWith(cookie)).toEqual([
+      { ...FRAISE, id, dosage: 12, remaining: 20.67 },
+    ]);
+  });
+
+  it("counts the same confirmation once", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    expect(await confirm(cookie)).toBe(200);
+    expect(await confirm(cookie)).toBe(200);
+    expect(await bottlesWith(cookie)).toHaveLength(1);
+    expect(await remainingWith(cookie)).toEqual([20.67]);
+  });
+
+  it("leaves the stock alone for a typed flavor", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    await confirm(cookie, bottle(KEY, { is_from_stock: false }));
+    expect(await remainingWith(cookie)).toEqual([30]);
+  });
+
+  it("never fills a vial over its size, and ignores a deleted one", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 6, 30);
+    await confirm(cookie);
+    const [started, full] = await listWith(cookie);
+    await server.vial.DELETE(
+      request("DELETE", undefined, cookie),
+      forVial(started.id)
+    );
+    await server.vial.PUT(
+      request("PUT", { ...FRAISE, remaining: 29 }, cookie),
+      forVial(full.id)
+    );
+
+    const [{ id }] = await bottlesWith(cookie);
+    expect(await cancel(cookie, id)).toBe(200);
+    expect(await remainingWith(cookie)).toEqual([30]);
+  });
+
+  it("lists the most recent bottle first, even after a restart", async () => {
+    const cookie = await connect();
+    await confirm(cookie);
+    vi.setSystemTime(START.getTime() + DAY);
+    await confirm(cookie, bottle(OTHER_KEY));
+
+    server.stop().close();
+    server = await start();
+
+    expect((await bottlesWith(cookie)).map(({ key }) => key)).toEqual([
+      OTHER_KEY,
+      KEY,
+    ]);
+  });
+
+  it("refuses values that make no sense", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    for (const wrong of [
+      { ...bottle(), key: "1" },
+      { ...bottle(), volume: 0 },
+      { ...bottle(), nicotine: -1 },
+      { ...bottle(), ingredients: [] },
+      bottle(KEY, { volume: -5 }),
+      bottle(KEY, { volume: "9" }),
+      bottle(KEY, { kind: "water" }),
+    ]) {
+      expect(await confirm(cookie, wrong)).toBe(400);
+    }
+    expect(await bottlesWith(cookie)).toEqual([]);
+    expect(await remainingWith(cookie)).toEqual([30]);
+  });
+
+  it("upgrades a database that already holds vials", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    // As left by the version without bottles.
+    server
+      .stop()
+      .exec(
+        "DROP TABLE withdrawals; DROP TABLE ingredients; DROP TABLE bottles; PRAGMA user_version = 1"
+      );
+    server.stop().close();
+    server = await start();
+
+    expect(await remainingWith(cookie)).toEqual([30]);
+    expect(await confirm(cookie)).toBe(200);
+    expect(await remainingWith(cookie)).toEqual([20.67]);
   });
 });

@@ -39,11 +39,12 @@ Data flow:
    - `graduations.ts` places a level on the bottle's marks, one every 10 mL ("juste avant 10", "entre 60 et 70").
 4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It stacks the pouring steps of the recipe from the bottom, to the scale of the chosen bottle, next to its marks and the level to stop at for each ingredient. The drawing is hidden from screen readers, which get the list. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
 5. `src/hooks/use-bottle-sizes.ts` keeps the user's bottle sizes in `localStorage`; `bottle-size-field.tsx` lets them pick or add one.
-6. The vials (opened or full containers of flavor) are kept on the server, behind a single password:
-   - `src/models/Vial.ts` holds the zod schema shared by the form and the server, and `sortVials`, which separates what is left from the past flavors.
-   - `src/server/` is server only: `database.ts` (built-in `node:sqlite`, one file, opened on first use because the build has none; add migrations at the end, never edit one), `session.ts` (password, 90-day sessions, 15-minute block after 5 failures), `vials.ts` (queries) and `http.ts` (`requireSession`, which every route except the login must call first).
-   - `src/app/api/` holds the routes. Every change answers with the whole list. `src/server/api.test.ts` calls them against a real temporary database.
-   - `src/hooks/use-vials.ts` is the client side; `vials.tsx`, `vial-form.tsx` and `login-form.tsx` are the screens.
+6. The vials (opened or full containers of flavor) and the confirmed bottles are kept on the server, behind a single password:
+   - `src/models/Vial.ts` and `src/models/Bottle.ts` hold the zod schemas shared by the screens and the server; `sortVials` separates what is left from the past flavors.
+   - `src/models/Stock.ts` compares a recipe with the vials (`checkStock`: what is missing, the volume that can be made, the flavors to use instead) and says which vials a bottle empties (`withdraw`). A flavor is recognized by its name and brand (`getFlavorKey`). In the form, `flavors[].stock` is the flavor picked from the list, or `null` when it was typed; only the first kind touches the stock.
+   - `src/server/` is server only: `database.ts` (built-in `node:sqlite`, one file, opened on first use because the build has none; add migrations at the end, never edit one), `session.ts` (password, 90-day sessions, 15-minute block after 5 failures), `vials.ts` and `bottles.ts` (queries; a bottle and what it takes from the stock are saved together, once per `key` chosen by the browser, so that a confirmation can be sent again) and `http.ts` (`requireSession`, which every route except the login must call first).
+   - `src/app/api/` holds the routes. Every change answers with all the vials and bottles. `src/server/api.test.ts` calls them against a real temporary database.
+   - `src/hooks/use-stock.ts` is the client side, called once in `home-tabs.tsx` for both tabs. `flavor-select.tsx` and `bottle-card.tsx` (shortages, confirmation) belong to the recipe and must never prevent it from calculating; `vials.tsx`, `vial-form.tsx`, `bottle-history.tsx` and `login-form.tsx` are the "Mes arômes" screens.
 
 Conventions:
 - All percentages are entered as whole numbers (e.g. `50` for 50%) in the form and in model constructors; the models divide by 100 internally. Keep this when adding fields.

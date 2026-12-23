@@ -1,9 +1,12 @@
+import { Bottle } from "@/models/Bottle";
 import { Vial } from "@/models/Vial";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const TIMEOUT = 10_000;
 
-type Answer = { status: number; error?: string; vials?: Vial[] };
+type StockData = { vials: Vial[]; bottles: Bottle[] };
+
+type Answer = { status: number; error?: string } & Partial<StockData>;
 
 /** Missing when the server does not answer, or not as expected. */
 const send = async (
@@ -27,17 +30,32 @@ const send = async (
 
 const isUnauthorized = (answer: Answer | undefined) => answer?.status === 401;
 
-type VialsState = {
+/** The vials and bottles stay when the session expires, to go on after. */
+type StockState = {
   status: "loading" | "ready" | "disconnected" | "unreachable";
-  /** Kept when the session expires, to go on after connecting again. */
-  vials?: Vial[];
-};
+} & Partial<StockData>;
 
-/** The vials kept on the server, for one screen. */
-export const useVials = () => {
-  const [state, setState] = useState<VialsState>({ status: "loading" });
+const getReadyState = ({ vials, bottles }: Answer): StockState => ({
+  status: "ready",
+  vials,
+  bottles,
+});
+
+const expire = (current: StockState): StockState => ({
+  ...current,
+  status: "disconnected",
+});
+
+type ChangeResult =
+  | { vials: Vial[] }
+  | { error: string; isGone: boolean; isUnanswered: boolean };
+
+/** The vials and bottles kept on the server, for the whole page. */
+export const useStock = () => {
+  const [state, setState] = useState<StockState>({ status: "loading" });
   /** Grows with every change, to drop a list that was asked for before it. */
   const version = useRef(0);
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Returns whether the server gave the list. */
   const load = useCallback(() => {
@@ -47,9 +65,9 @@ export const useVials = () => {
       if (asked !== version.current) return isLoaded;
 
       if (answer?.vials) {
-        setState({ status: "ready", vials: answer.vials });
+        setState(getReadyState(answer));
       } else if (isUnauthorized(answer)) {
-        setState(({ vials }) => ({ status: "disconnected", vials }));
+        setState(expire);
       } else {
         // A list that is already there stays.
         setState((current) =>
@@ -92,34 +110,51 @@ export const useVials = () => {
     return true;
   };
 
-  /** Returns the new list, or why nothing changed. */
-  const change = async (
+  const applyChange = async (
     path: string,
     method: "POST" | "PUT" | "DELETE",
     body?: unknown
-  ): Promise<{ vials: Vial[] } | { error: string; isGone?: boolean }> => {
+  ): Promise<ChangeResult> => {
     version.current++;
     const answer = await send(path, method, body);
     version.current++;
 
     if (answer?.vials) {
-      setState({ status: "ready", vials: answer.vials });
+      setState(getReadyState(answer));
       return { vials: answer.vials };
     }
+
+    const isGone = answer?.status === 404;
     if (isUnauthorized(answer)) {
-      setState(({ vials }) => ({ status: "disconnected", vials }));
-      return { error: "Votre connexion avait expiré. Réessayez." };
+      setState(expire);
+      return {
+        error: "Votre connexion avait expiré. Réessayez.",
+        isGone,
+        isUnanswered: false,
+      };
     }
     // The change may have been made, and only its answer lost.
-    const isGone = answer?.status === 404;
     if (!answer || isGone) void load();
     return {
       isGone,
+      isUnanswered: !answer,
       error:
         answer?.error ??
         "Le serveur ne répond pas. Vérifiez la liste avant de réessayer.",
     };
   };
 
+  /**
+   * Returns the new vials, or why nothing changed. One at a time: an answer that
+   * came late would bring back an old list.
+   */
+  const change = (...parameters: Parameters<typeof applyChange>) => {
+    const result = lastChange.current.then(() => applyChange(...parameters));
+    lastChange.current = result;
+    return result;
+  };
+
   return { ...state, retry, connect, disconnect, change };
 };
+
+export type Stock = ReturnType<typeof useStock>;

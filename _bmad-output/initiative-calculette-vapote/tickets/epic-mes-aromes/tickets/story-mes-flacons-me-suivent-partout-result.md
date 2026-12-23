@@ -1,7 +1,7 @@
 ---
 title: "Mes flacons me suivent partout"
 ticket: 1
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "2ccefbaf7a0a8a6fc9174e9a9fa129abcb83e604"

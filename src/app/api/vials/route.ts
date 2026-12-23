@@ -1,10 +1,10 @@
 import { vialSchema } from "@/models/Vial";
-import { readBody, requireSession, sendError, sendVials } from "@/server/http";
+import { readBody, requireSession, sendError, sendStock } from "@/server/http";
 import { addVial } from "@/server/vials";
 import { NextRequest } from "next/server";
 
 export const GET = async (request: NextRequest) =>
-  requireSession(request) ?? sendVials();
+  requireSession(request) ?? sendStock();
 
 export const POST = async (request: NextRequest) => {
   const refusal = requireSession(request);
@@ -13,5 +13,5 @@ export const POST = async (request: NextRequest) => {
   const vial = await readBody(request, vialSchema);
   if (!vial) return sendError(400, "Ce flacon n'est pas valide.");
   addVial(vial);
-  return sendVials();
+  return sendStock();
 };

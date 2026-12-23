@@ -12,3 +12,8 @@ const decimal = new Intl.NumberFormat("fr-FR", {
 
 /** To the nearest tenth, the French way: 66,7. */
 export const formatDecimal = (value: number) => decimal.format(value)
+
+const number = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 })
+
+/** For what was typed, which is often a whole number: 30, or 12,5. */
+export const formatNumber = (value: number) => number.format(value)

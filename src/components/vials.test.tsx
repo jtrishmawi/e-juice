@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Bottle, BottleData, bottleSchema } from "@/models/Bottle";
 import { Vial, vialSchema } from "@/models/Vial";
 import {
   cleanup,
@@ -25,6 +26,7 @@ const CITRON: Vial = { ...FRAISE, id: 2, name: "Citron", brand: "" };
 /** Answers like the real server, whose own rules are tested apart. */
 const server = {
   vials: [] as Vial[],
+  bottles: [] as Bottle[],
   isConnected: true,
   isDown: false,
   /** Makes the change, but its answer never arrives. */
@@ -48,6 +50,30 @@ const holdAnswers = () => {
 const answer = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
 
+/** Good enough for one vial per flavor. */
+const confirmBottle = ({ ingredients, ...bottle }: BottleData) => {
+  if (server.bottles.some(({ key }) => key === bottle.key)) return;
+  server.bottles = [
+    {
+      ...bottle,
+      id: server.bottles.length + 1,
+      confirmed_at: Date.UTC(2026, 11, 24, 12, server.bottles.length),
+      ingredients: ingredients.map((ingredient) => ({
+        ...ingredient,
+        finished_vials: 0,
+      })),
+    },
+    ...server.bottles,
+  ];
+  for (const { name, volume, is_from_stock } of ingredients) {
+    server.vials = server.vials.map((vial) =>
+      is_from_stock && vial.name === name
+        ? { ...vial, remaining: Math.max(0, vial.remaining - volume) }
+        : vial
+    );
+  }
+};
+
 const handle = async (path: string, { method = "GET", body }: RequestInit) => {
   server.requests.push(`${method} ${path}`);
   if (server.isDown) throw new TypeError("Failed to fetch");
@@ -68,6 +94,12 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
   if (method !== "GET") await server.delay;
 
   const id = Number(path.split("/")[3]);
+  if (path.startsWith("/api/bottles")) {
+    if (method === "POST") confirmBottle(bottleSchema.parse(data));
+    else server.bottles = server.bottles.filter((bottle) => bottle.id !== id);
+    if (server.losesAnswer) throw new TypeError("Lost");
+    return answer(200, { vials: server.vials, bottles: server.bottles });
+  }
   if (id && !server.vials.some((vial) => vial.id === id)) {
     return answer(404, { error: "Ce flacon n'existe plus." });
   }
@@ -82,13 +114,15 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
     server.vials = [...server.vials, { ...vialSchema.parse(data), id: nextId }];
   } else if (method === "PUT") {
     server.vials = server.vials.map((vial) =>
-      vial.id === id ? { ...vialSchema.parse(data), id } : vial
+      vial.id === id
+        ? { ...vialSchema.parse({ remaining: vial.remaining, ...data }), id }
+        : vial
     );
   } else if (method === "DELETE") {
     server.vials = server.vials.filter((vial) => vial.id !== id);
   }
   if (server.losesAnswer && method !== "GET") throw new TypeError("Lost");
-  return answer(200, { vials: server.vials });
+  return answer(200, { vials: server.vials, bottles: server.bottles });
 };
 
 const openTab = (name: string) =>
@@ -118,6 +152,7 @@ const items = () =>
 beforeEach(() => {
   Object.assign(server, {
     vials: [FRAISE],
+    bottles: [],
     isConnected: true,
     isDown: false,
     losesAnswer: false,
@@ -146,12 +181,27 @@ afterEach(() => {
 });
 
 describe("HomeTabs", () => {
-  it("needs neither the server nor a password for the recipe", () => {
+  it("needs neither the server nor a password for the recipe", async () => {
     server.isDown = true;
     render(<HomeTabs />);
+    expect(screen.getByText("Volume total : 66,7 mL")).toBeTruthy();
 
-    expect(screen.getByRole("table")).toBeTruthy();
-    expect(server.requests).toEqual([]);
+    expect(await screen.findByText(/recette marche sans eux/)).toBeTruthy();
+    expect(screen.getByText("Volume total : 66,7 mL")).toBeTruthy();
+    expect(screen.queryByLabelText("Arôme de ma liste")).toBeNull();
+  });
+
+  it("leads to the login from the recipe", async () => {
+    server.isConnected = false;
+    render(<HomeTabs />);
+    expect(screen.getByText("Volume total : 66,7 mL")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Me connecter" }));
+
+    expect(screen.getByLabelText("Mot de passe")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("tab", { name: "Mes arômes" })
+    );
   });
 
   it("shows one tab at a time and keeps the recipe", async () => {
@@ -161,7 +211,7 @@ describe("HomeTabs", () => {
     });
 
     openTab("Mes arômes");
-    expect(await screen.findByText("Fraise")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Fraise" })).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
 
     openTab("Recette");
@@ -493,5 +543,280 @@ describe("Vials", () => {
     server.vials = [FRAISE, CITRON];
     fireEvent(document, new Event("visibilitychange"));
     expect(await screen.findByText("Citron")).toBeTruthy();
+  });
+});
+
+describe("BottleCard", () => {
+  const PICKER = "Arôme de ma liste";
+  const CONFIRM = "J'ai préparé cette bouteille";
+
+  const pick = async (option: RegExp | string) => {
+    const select = await screen.findByLabelText<HTMLSelectElement>(PICKER);
+    const { value } = within(select).getByRole<HTMLOptionElement>("option", {
+      name: option,
+    });
+    fireEvent.change(select, { target: { value } });
+  };
+
+  const openRecipe = async (...vials: Vial[]) => {
+    server.vials = vials;
+    render(<HomeTabs />);
+    await pick(/^Fraise/);
+  };
+
+  const flavorRow = () => screen.getAllByRole("row")[1].textContent;
+
+  it("fills the recipe with a flavor of the list", async () => {
+    await openRecipe({ ...FRAISE, dosage: 10, vg_percentage: 30 });
+
+    const value = (label: string) =>
+      screen.getByLabelText<HTMLInputElement>(label).value;
+    expect(value("Nom de l'arome")).toBe("Fraise");
+    expect(value("Dosage en %")).toBe("10");
+    click("Mode avance");
+    expect(value("VG en %")).toBe("30");
+    expect(flavorRow()).toMatch(/^Fraise6,7\smL/);
+  });
+
+  it("only calculates until the bottle is confirmed", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    expect(server.requests).toEqual(["GET /api/vials"]);
+
+    click(CONFIRM);
+
+    expect(await screen.findByText(/^Bouteille de .* enregistrée/)).toBeTruthy();
+    expect(screen.getByRole("option", { name: /^Fraise/ }).textContent).toBe(
+      "Fraise, Kung Fruits (20,7 mL)"
+    );
+    expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Ma bouteille" })
+    );
+
+    openTab("Mes arômes");
+    const [, bottle] = items();
+    expect(bottle).toMatch(/66,7 mL à 3 mg\/mL/);
+    expect(bottle).toMatch(/Fraise, Kung Fruits : 9,3 mL/);
+    expect(bottle).toMatch(/Booster : 10,0 mL/);
+    expect(bottle).toMatch(/Base : 47,3 mL/);
+  });
+
+  it("leaves the stock alone for a typed flavor", async () => {
+    await openRecipe(FRAISE);
+    fill("Nom de l'arome", "Fraise maison");
+    expect(screen.getByLabelText<HTMLSelectElement>(PICKER).value).toBe("");
+
+    click(CONFIRM);
+    expect(await screen.findByText("Bouteille de 66,7 mL enregistrée.")).toBeTruthy();
+    expect(server.vials).toEqual([FRAISE]);
+  });
+
+  it("offers the volume that the stock allows", async () => {
+    await openRecipe({ ...FRAISE, remaining: 6 });
+    expect(
+      screen.getByText("Il manque 3,3 mL de Fraise, Kung Fruits.")
+    ).toBeTruthy();
+
+    click("Préparer 42,8 mL à la place");
+
+    expect(screen.queryByText(/^Il manque/)).toBeNull();
+    expect(screen.getByText("Volume total : 42,8 mL")).toBeTruthy();
+    expect(flavorRow()).toMatch(/^Fraise6,0\smL/);
+  });
+
+  it("offers to buy the flavor again", async () => {
+    await openRecipe({ ...FRAISE, remaining: 6 });
+    click("Racheter Fraise, Kung Fruits (30 mL)");
+    expect(
+      await screen.findByText(
+        "Fraise, Kung Fruits racheté, nouveau flacon de 30 mL."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Il manque/)).toBeNull();
+    expect(server.vials.map(({ remaining }) => remaining)).toEqual([6, 30]);
+  });
+
+  it("offers another flavor that is enough", async () => {
+    await openRecipe(
+      { ...FRAISE, remaining: 6 },
+      { ...CITRON, dosage: 10, remaining: 7 },
+      { ...CITRON, id: 3, name: "Pomme", dosage: 10, remaining: 5 }
+    );
+    expect(screen.queryByRole("button", { name: /^Prendre Pomme/ })).toBeNull();
+
+    click(/^Prendre Citron à 10\s%/);
+
+    expect(screen.queryByText(/^Il manque/)).toBeNull();
+    expect(flavorRow()).toMatch(/^Citron6,7\smL/);
+    expect(screen.getByLabelText<HTMLSelectElement>(PICKER).value).toMatch(
+      /citron/
+    );
+  });
+
+  it("does not announce a bottle that the server did not get", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    server.isDown = true;
+    click(CONFIRM);
+    expect(await screen.findByText(/n'est pas confirmée/)).toBeTruthy();
+    expect(screen.queryByText(/^Bouteille de .* enregistrée/)).toBeNull();
+    expect(server.bottles).toEqual([]);
+
+    server.isDown = false;
+    click(CONFIRM);
+    expect(await screen.findByText(/^Bouteille de .* enregistrée/)).toBeTruthy();
+    expect(server.bottles).toHaveLength(1);
+  });
+
+  it("recognizes a bottle whose answer got lost", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    server.losesAnswer = true;
+    click(CONFIRM);
+    expect(await screen.findByText(/^Bouteille de .* enregistrée/)).toBeTruthy();
+    expect(screen.queryByText(/n'est pas confirmée/)).toBeNull();
+    expect(server.bottles).toHaveLength(1);
+  });
+
+  it("does not bring back the error of a bottle that was saved", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    server.losesAnswer = true;
+    click(CONFIRM);
+    await screen.findByText(/^Bouteille de 66,7 mL enregistrée/);
+
+    fill("Volume total", "50");
+    expect(button(CONFIRM)).toBeTruthy();
+    expect(screen.getByText(/^Bouteille de 66,7 mL enregistrée/)).toBeTruthy();
+    expect(screen.queryByText(/pas confirmée/)).toBeNull();
+
+    fill("Volume total", "");
+    click("Préparer la même à nouveau");
+    expect(screen.queryByText(/pas confirmée/)).toBeNull();
+  });
+
+  it("announces a bottle even when the recipe changed meanwhile", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    const release = holdAnswers();
+    click(CONFIRM);
+    const volume = screen.getByLabelText("Volume total");
+    volume.focus();
+    fill("Volume total", "50");
+    // Ignored until the first one is answered.
+    click("Enregistrement…");
+    release();
+
+    expect(
+      await screen.findByText(/^Bouteille de 66,7 mL enregistrée/)
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(volume);
+    expect(server.bottles).toHaveLength(1);
+  });
+
+  it("does not offer to retry with another recipe", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    server.isDown = true;
+    click(CONFIRM);
+    await screen.findByText(/Réessayez/);
+
+    fill("Volume total", "50");
+    expect(screen.queryByText(/Réessayez/)).toBeNull();
+    expect(
+      screen.getByText(/^La bouteille de 66,7 mL n'est pas confirmée/)
+    ).toBeTruthy();
+  });
+
+  it("keeps what a bottle took while a vial was being edited", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    openTab("Mes arômes");
+    click(/^Modifier Fraise/);
+    openTab("Recette");
+    click(CONFIRM);
+    await screen.findByText(/^Bouteille de .* enregistrée/);
+
+    openTab("Mes arômes");
+    const remaining = screen.getByLabelText<HTMLInputElement>(REMAINING);
+    await waitFor(() => expect(Number(remaining.value)).toBeCloseTo(20.67, 1));
+    // As if another device had made one more bottle.
+    server.vials = [{ ...server.vials[0], remaining: 11 }];
+    fill(DOSAGE, "12");
+    click("Enregistrer");
+
+    await screen.findByText("Fraise modifié.");
+    expect(server.vials).toMatchObject([{ dosage: 12, remaining: 11 }]);
+  });
+
+  it("makes one change at a time", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    const release = holdAnswers();
+    click(CONFIRM);
+    openTab("Mes arômes");
+    click(/^Racheter Fraise/);
+    await waitFor(() => expect(server.requests).toContain("POST /api/bottles"));
+    expect(server.requests).not.toContain("POST /api/vials/1/purchase");
+    release();
+
+    await screen.findByText(/^Fraise racheté/);
+    expect(server.vials).toHaveLength(2);
+    // Two vials and a bottle.
+    expect(items()).toHaveLength(3);
+  });
+
+  it("sends the same key again, and another for another bottle", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    const keys: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (path, init = {}) => {
+      if (path === "/api/bottles") {
+        keys.push(JSON.parse(String(init.body)).key);
+      }
+      throw new TypeError("Failed to fetch");
+    });
+    const send = async () => {
+      click(CONFIRM);
+      await screen.findByText(/n'est pas confirmée/);
+    };
+
+    await send();
+    await send();
+    fill("Volume total", "50");
+    click(CONFIRM);
+    await screen.findByText(/Réessayez/);
+
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("prepares the same bottle again only when asked", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    click(CONFIRM);
+    await screen.findByText(/^Bouteille de .* enregistrée/);
+    click("Préparer la même à nouveau");
+    click(CONFIRM);
+    await waitFor(() => expect(server.bottles).toHaveLength(2));
+  });
+
+  it("cancels a bottle once confirmed", async () => {
+    await openRecipe({ ...FRAISE, remaining: 30 });
+    click(CONFIRM);
+    await screen.findByText(/^Bouteille de .* enregistrée/);
+    openTab("Mes arômes");
+
+    click(/^Annuler la bouteille du 24 décembre 2026/);
+    let dialog = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Garder" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(server.bottles).toHaveLength(1);
+
+    click(/^Annuler la bouteille du 24 décembre 2026/);
+    dialog = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Annuler la bouteille" })
+    );
+    expect(await screen.findByText("Bouteille annulée.")).toBeTruthy();
+    expect(server.bottles).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Mes bouteilles" })
+    );
+
+    openTab("Recette");
+    expect(button(CONFIRM)).toBeTruthy();
   });
 });
