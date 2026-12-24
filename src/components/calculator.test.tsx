@@ -11,8 +11,9 @@ import { Calculator } from "./calculator";
 
 /** jsdom has no matchMedia, which picks the desktop or mobile layout. */
 const renderCalculator = ({ desktop = true } = {}) => {
-  vi.stubGlobal("matchMedia", () => ({
-    matches: desktop,
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    // Without movement: `bottle.test.tsx` is about the animation.
+    matches: query.includes("reduced-motion") || desktop,
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
@@ -48,13 +49,13 @@ const DEFAULT_ROWS = [
 const marks = () =>
   screen.getAllByRole("listitem").map((item) => item.textContent);
 
-/** The layers of the drawing, from the bottom. */
+/** The layers of the drawing, from the bottom, in % of the bottle. */
 const layers = () =>
-  Array.from(document.querySelectorAll<HTMLElement>("[data-layer]"))
+  Array.from(document.querySelectorAll<SVGElement>("[data-layer]"))
     .map((layer) => ({
       name: layer.dataset.layer,
-      bottom: parseFloat(layer.style.bottom),
-      height: parseFloat(layer.style.height),
+      bottom: Number(layer.dataset.bottom) * 100,
+      top: Number(layer.dataset.top) * 100,
     }))
     .sort((a, b) => a.bottom - b.bottom);
 
@@ -97,27 +98,14 @@ describe("Calculator", () => {
     renderCalculator();
 
     expect(marks()).toEqual([
-      "1. Arome 1 juste avant 10",
-      "2. Booster juste avant 20",
-      "3. Base entre 60 et 70",
+      "1. Arome 1 9,3 mL, juste avant 10",
+      "2. Booster 10,0 mL, juste avant 20",
+      "3. Base 47,3 mL, entre 60 et 70",
     ]);
 
     // Too little to pour anything.
     fill(VOLUME, "0.05");
     expect(screen.queryByText("Où s'arrêter")).toBeNull();
-  });
-
-  it("gives each ingredient the color of its layer", () => {
-    renderCalculator();
-
-    const colors = (selector: string) =>
-      Array.from(
-        document.querySelectorAll(selector),
-        (element) => element.className.match(/bg-\w+-500/)?.[0]
-      );
-    const drawn = colors("[data-layer]");
-    expect(new Set(drawn).size).toBe(3);
-    expect(colors("li [aria-hidden]")).toEqual(drawn);
   });
 
   it("draws the layers in pouring order, to the scale of the bottle", () => {
@@ -133,7 +121,7 @@ describe("Calculator", () => {
     expect(drawn[0].bottom).toBe(0);
     expect(drawn[1].bottom).toBeCloseTo(12.44);
     expect(drawn[2].bottom).toBeCloseTo(25.78);
-    expect(drawn[2].bottom + drawn[2].height).toBeCloseTo(88.89);
+    expect(drawn[2].top).toBeCloseTo(88.89);
   });
 
   it("draws a mark every 10 mL of the chosen bottle", () => {
@@ -149,7 +137,9 @@ describe("Calculator", () => {
     fill(NEW_SIZE, "30");
     fireEvent.click(screen.getByRole("button", { name: "Ajouter la taille" }));
     expect(graduations()).toEqual(["10", "20", "30"]);
-    expect(marks()[2]).toBe("3. Base dépasse la bouteille");
+    expect(marks()[2]).toBe("3. Base 47,3 mL, dépasse la bouteille");
+    expect(layers().at(-1)?.top).toBe(100);
+    expect(warning()).toMatch(/30,0 mL/);
 
     // Too many marks to number them all.
     fill(NEW_SIZE, "200");
@@ -201,7 +191,10 @@ describe("Calculator", () => {
       "Arome 1",
       "Base",
     ]);
-    expect(marks()).toEqual(["1. Arome 1 juste après 10", "2. Base après 70"]);
+    expect(marks()).toEqual([
+      "1. Arome 1 10,5 mL, juste après 10",
+      "2. Base 64,5 mL, après 70",
+    ]);
     expect(screen.queryByLabelText("Nombre de boosters")).toBeNull();
   });
 

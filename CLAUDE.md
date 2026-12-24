@@ -37,7 +37,11 @@ Data flow:
    - `Liquid.ts` holds the shared math: `volume` and `weight` getters with PG/VG splits, where PG is always whatever VG leaves. Models keep exact values; only the display rounds, with `formatDecimal` (`src/lib/utils.ts`). `Base`, `Boost` and `Flavor` extend it and only differ in how their volume is computed.
    - `constants.ts` holds the density factors `VG = 1.249` and `PG = 1.0361`, used to turn volumes into weights.
    - `graduations.ts` places a level on the bottle's marks, one every 10 mL ("juste avant 10", "entre 60 et 70").
-4. `src/components/bottle.tsx` is a purely presentational bottle visualization. It stacks the pouring steps of the recipe from the bottom, to the scale of the chosen bottle, next to its marks and the level to stop at for each ingredient. The drawing is hidden from screen readers, which get the list. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings).
+4. `src/components/bottle.tsx` is a purely presentational bottle visualization, to the scale of the chosen bottle: a drawing hidden from screen readers, its marks, and the list of levels to stop at, each linked to its layer by a line. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings). In `src/components/bottle/`:
+   - `motion.ts` holds the movements without any drawing, so tests can play them: the first recipe is poured, later ones slide from what is shown. It is advanced by elapsed time and says when it rests, as nothing is drawn then.
+   - `renderer.ts` and `shader.ts` draw a frame with plain WebGL 2 (no library). `use-bottle-animation.ts` ties them to the page: only while the bottle can be seen, and gives up for good when WebGL fails, stops, or takes more than 2 seconds.
+   - `still-bottle.tsx` (SVG) replaces it then, and with reduced motion. The recipe never waits for the drawing.
+   - `geometry.ts` holds the scale that the shader, the SVG, the marks and the lines (`use-label-layout.ts`) share: change them together.
 5. `src/hooks/use-bottle-sizes.ts` keeps the user's bottle sizes in `localStorage`; `bottle-size-field.tsx` lets them pick or add one.
 6. The vials (opened or full containers of flavor) and the confirmed bottles are kept on the server, behind a single password:
    - `src/models/Vial.ts` and `src/models/Bottle.ts` hold the zod schemas shared by the screens and the server; `sortVials` separates what is left from the past flavors.
