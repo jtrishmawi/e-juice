@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "La bouteille se remplit comme en vrai"
+description = "La bouteille en verre de la maquette remplace le dessin actuel et se remplit ingrédient par ingrédient, puis s'arrête sur les repères. Tarek la juge sur son téléphone une fois en ligne."
+verify = "Sur le S25 Ultra, la page s'ouvre, la bouteille se remplit en moins de 8 secondes, et chaque couche s'arrête à son repère."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32", "E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37"]
+okrs = ["OKR-1"]
+invariants = ["INV-3"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/epic-bouteille-vivante.md", "_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
+references = ["design — _bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
+after = ["1.2"]
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Le liquide suit mes gestes"
+description = "Tarek penche la bouteille au doigt ou à la souris, et le liquide suit aussi l'inclinaison et les secousses de son téléphone. Tarek essaie le capteur sur son téléphone une fois en ligne."
+verify = "Sur le S25 Ultra, le liquide reste horizontal quand le téléphone penche, puis revient aux repères quand il ne bouge plus."
+covers = ["E04-REQ-21", "E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28", "E04-REQ-29", "E04-REQ-38", "E04-REQ-39"]
+okrs = ["OKR-1"]
+invariants = ["INV-3"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/epic-bouteille-vivante.md", "_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
+references = ["design — _bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
+after = [1]
+hitl = true
+risk = "low"
+refine = true

@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette bouteille vivante</title>
+<meta name="claude:search" content="Maquette animée d'une bouteille en verre graduée pour une calculette de mélange. On choisit une recette, la bouteille se remplit couche par couche, on la penche au doigt ou on la secoue. Rendu 3D réaliste avec reflets, vagues et bulles, à côté des repères où s'arrêter.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0a0a);--ink:light-dark(#171717,#fafafa);--soft:light-dark(#5c5c5c,#a8a8a8);--card:light-dark(#f1efec,#171513);--glow:light-dark(#fffdf9,#3a332d);--line:light-dark(#d6d3cf,#3a3633);--btn:light-dark(#171717,#fafafa);--btnink:light-dark(#fff,#171717)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:auto;padding:20px 16px 40px}
+h1{font-size:clamp(26px,6vw,36px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px}
+.scene{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);border-radius:18px;overflow:hidden;background:radial-gradient(circle at 28% 40%,var(--glow),transparent 62%),var(--card)}
+.stage{position:relative;aspect-ratio:200/480;max-height:660px;margin:0 auto;width:100%;max-width:275px;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;transform-origin:50% 88%}
+.stage:active{cursor:grabbing}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.pool{position:absolute;left:7%;width:36%;bottom:4%;height:9%;transform:scale(1.35,1.6);-webkit-mask:radial-gradient(closest-side,#000 25%,transparent);mask:radial-gradient(closest-side,#000 25%,transparent);opacity:.55;will-change:opacity}
+.mark{position:absolute;left:20.5%;width:9%;height:2px;margin-top:-1px;background:#fff;box-shadow:0 0 0 .5px #0009}
+.mark b{position:absolute;right:calc(100% + 9px);top:50%;transform:translateY(-50%);font:600 13px/1 Geist,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink)}
+.side{position:relative}
+#lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+#labels{list-style:none;margin:0;padding:0}
+#labels li{position:absolute;left:26px;right:10px;transform:translateY(-50%);font-size:14px;line-height:1.25;color:var(--soft)}
+#labels strong{display:block;color:var(--ink);font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button{font:500 16px/1.2 Geist,system-ui,sans-serif;min-height:46px;padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button.main,button[aria-pressed=true]{background:var(--btn);color:var(--btnink);border-color:transparent}
+button:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+p{color:var(--soft);margin:14px 0 0;max-width:62ch}
+</style>
+</head>
+<body>
+<main>
+<h1>Ta bouteille, en vrai</h1>
+<div class="scene">
+  <div class="pool" id="pool"></div>
+  <div class="stage" id="stage"><canvas id="c" aria-hidden="true"></canvas><div id="marks" aria-hidden="true"></div></div>
+  <div class="side" id="side"><svg id="lines" aria-hidden="true"></svg><ol id="labels" role="list"></ol></div>
+</div>
+<div class="row"><button class="main" id="pour">Verser</button><button id="shake">Secouer</button></div>
+<div class="row" id="recipes" role="group" aria-label="Recette"></div>
+<p id="hint">Glisse la bouteille sur le côté pour la pencher, puis lâche-la. Maquette : bouteille de 75 mL, recettes à 3 mg/mL pour 66,7 mL.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),SIZE=75,MAX=5;
+const C={orange:'#f97316',amber:'#f59e0b',yellow:'#eab308',red:'#ef4444',blue:'#3b82f6'};
+const R=[
+ {n:'Remon + Aroe + Reishi',s:[['Remon',5,C.orange],['Aroe',2,C.amber],['Reishi',1.33,C.yellow],['Booster',10,C.red],['Base',48.34,C.blue]]},
+ {n:'Remon + Mango',s:[['Remon',6,C.orange],['Mango',3.73,C.amber],['Booster',10,C.red],['Base',46.94,C.blue]]},
+ {n:'Un seul arôme',s:[['Arôme',9.33,C.orange],['Booster',10,C.red],['Base',47.34,C.blue]]}];
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rgb=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255)**2.2);
+/* world: body 0..3 high, view x -1..1, y -.42..4.38 */
+const Y0=-.42,VH=4.8,H=3,toTop=v=>(1-(v/SIZE*H-Y0)/VH)*100;
+
+const VS=`#version 300 es
+void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
+const FS=`#version 300 es
+precision highp float;
+uniform vec2 res;uniform float t,level,slope,amp,bub,cap,pour,dark,qs,qe,imp;uniform float B[5];uniform vec3 K[5];uniform vec3 pc;
+out vec4 o;
+const float H=3.,R=.66,S=.1;
+float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
+float prof(float y){
+ float r=mix(R,.25,smoothstep(H+.02,H+.42,y));
+ float b=clamp(y/.12,0.,1.);r-=.1*(1.-sqrt(1.-(1.-b)*(1.-b)));
+ r+=.035*smoothstep(.02,.0,abs(y-3.5)-.025);
+ return r;}
+float wave(vec2 q){
+ return amp*(.5*sin(q.x*5.5+t*8.)+.3*sin(q.y*7.-t*6.3+q.x*2.)+.25*sin(q.x*11.-t*11.+q.y*4.));}
+/* the falling liquid: what is at height y left the nozzle tau seconds ago */
+const float TOP=4.5,V0=2.5,G=30.;
+vec4 fall(float x,float y,float px){
+ float s=max(TOP-y,0.),v=sqrt(V0*V0+2.*G*s),tau=(v-V0)/G,em=qs-tau;
+ float far=s/4.5,mat=t-tau; /* features travel down with the liquid */
+ x-=(.03*sin(mat*4.3)+.016*sin(mat*9.7+1.))*far*far;
+ float w=.088*sqrt(V0/v)*(1.+far*far*(.17*sin(mat*31.)+.10*sin(mat*53.+2.)));
+ float dh=em*v,dt=(qe-em)*v;
+ w*=.3+.7*smoothstep(-.1,1.5,dt);
+ w*=smoothstep(.02,.1,dh);
+ float hr=.074,hd=(dh-hr)/(dh>hr?1.7:1.),ball=sqrt(max(hr*hr-hd*hd,0.)); /* round drop with a drawn-out neck */
+ w=pow(pow(w,3.)+pow(ball,3.),1./3.)*step(0.,dh);
+ w*=sqrt(clamp(dt/.08,0.,1.));
+ float n=x/max(w,1e-4),a=smoothstep(w+px*.7,w-px*.7,abs(x))*step(.002,w);
+ /* the thread breaks into a few drops */
+ for(int k=0;k<3;k++){float f=float(k),ra=.034-.007*f,de=(em-qe-.022-.026*f*(1.+.3*f))*v;
+  float l=length(vec2(x,de*.8)),b=smoothstep(ra+px*.7,ra-px*.7,l);if(b>a){a=b;n=x/ra;}}
+ n=clamp(n,-1.,1.);float nz=sqrt(1.-n*n);
+ vec3 c=pc*(.4+.75*nz)*mix(.5,1.,smoothstep(0.,.55,nz));
+ c+=(pc*.9+.1)*smoothstep(.45,0.,abs(n-.3))*.75;
+ c+=.85*smoothstep(.2,.02,abs(n+.46));
+ return vec4(c,a*pour);}
+vec3 lay(float q,vec2 xz){
+ float w=.022+amp*.35;float j=(ns(xz*4.+t*.7)-.5)*(.02+amp*.9);
+ vec3 c=K[0];for(int i=0;i<4;i++)c=mix(c,K[i+1],smoothstep(-w,w,q+j-B[i]));return c;}
+void main(){
+ vec2 uv=gl_FragCoord.xy/res;float x=uv.x*2.-1.,y=uv.y*4.8-.42;
+ float px=2./res.x;vec3 col=vec3(0);float T=1.;
+ /* shadow */
+ float sh=exp(-pow(length(vec2(x*1.25,(y+.02)*5.)),4.)*3.);
+ float r=prof(y);
+ float in_=y>0.&&y<3.66?smoothstep(px,-px,abs(x)-r):0.;
+ if(in_>0.){
+  float nx=clamp(x/r,-1.,1.),nz=sqrt(max(0.,1.-nx*nx)),ri=r-.05;
+  float fr=pow(1.-nz,2.6);
+  if(abs(x)<ri){
+   float zi=sqrt(ri*ri-x*x);const int N=44;float dz=2.*zi/float(N);
+   bool wasOut=true;float hF=0.;
+   for(int i=0;i<N;i++){
+    float z=zi-dz*(float(i)+.5+.25*(h2(gl_FragCoord.xy)-.5));
+    float yy=y+(z-ri)*S;
+    float edge=ri-length(vec2(x,z));
+    float ro=length(vec2(x,z));
+    float d=slope*x+wave(vec2(x,z))+imp*(.075*exp(-ro*ro*150.)-.045*exp(-ro*ro*28.)+.013*sin(ro*34.-t*24.)*exp(-ro*3.2))+.045*(exp(-edge*22.)-1.)*step(.02,level);
+    float hs=level+d;if(i==0)hF=hs;
+    if(yy<hs&&yy>.05){
+     float q=yy-d*smoothstep(0.,1.,yy/max(level,.05));
+     vec3 c=lay(q,vec2(x,z));
+     if(imp>.01){float de=max(level-yy,0.),wd=.07+.30*de+.05*(ns(vec2(x*9.,yy*7.+t*5.))-.5);
+      c=mix(c,pc*1.25+.04,imp*.75*exp(-ro*ro/(wd*wd))*exp(-de*1.7));}
+     if(wasOut&&i>0){
+      float g=wave(vec2(x+.03,z))-wave(vec2(x-.03,z));
+      float sp=pow(clamp(1.-abs(x*.9+.18+g*4.+slope*.6),0.,1.),7.);
+      col+=T*(c*.55+vec3(.16)+sp*.75);T*=.52;}
+     wasOut=false;
+     float lit=.62+.55*smoothstep(-.7,.6,-x/r)+.35*pow(abs(nx),3.);
+     lit+=.4*smoothstep(-.1,-zi,z)*pow(nz,2.);
+     lit*=.82+.36*smoothstep(0.,level+.01,yy);
+     float cz=ns(vec2(x*5.+t*.8,yy*2.6-t*.5)+z*2.);lit+=(cz-.5)*(.12+amp*2.);
+     float a=1.-exp(-dz*2.6);
+     col+=T*a*c*lit*1.25;T*=1.-a;
+    }
+   }
+   /* bright line of the meniscus against the front glass */
+   float m=y-hF;col+=T*0.+exp(-abs(m)*110.)*.6*step(.03,level);
+   /* bubbles */
+   if(y<hF-.03&&y>.06){for(int k=0;k<3;k++){
+    float sc=5.+float(k)*3.5;float cx=floor(x*sc);float s=h1(cx+float(k)*17.);
+    float sp=.5+.5*s;vec2 g=vec2(fract(x*sc),y*sc*.5-t*sp*(1.3+float(k)*.4)+s*9.);
+    float cy=floor(g.y),e=h2(vec2(cx,cy+float(k)*31.));
+    if(e<bub*.62+imp*.55*exp(-x*x*22.)*smoothstep(1.1,0.,hF-y)){vec2 c2=vec2(.5+.22*sin(t*3.+e*40.),.5);vec2 dd=vec2(g.x-c2.x,(fract(g.y)-c2.y)*2.);
+     float rad=.09+.17*h1(e*91.),dl=length(dd);float aa=sc*px*1.2;
+     float disk=smoothstep(rad+aa,rad-aa,dl),ring=disk*smoothstep(rad*.45,rad,dl);
+     float gl=smoothstep(rad*.4,0.,length(dd-vec2(-.35,.35)*rad));
+     col=mix(col,col*1.35+.08,disk*.6);col+=(ring*.3+gl*disk*.9)*nz;}
+   }}
+   /* poured liquid, down to the surface in the middle of the bottle */
+   float yL=level+ri*S-.02;
+   if(pour>0.&&y>yL-.05){vec4 f=fall(x,y,px);f.a*=smoothstep(yL-.05,yL+.01,y);
+    col=mix(col,f.rgb,f.a*.95);T*=1.-f.a*.95;}
+   if(imp>.05){for(int k=0;k<6;k++){float f=float(k),c0=t*2.3+f*.37,id=floor(c0)+f*13.,u=fract(c0)*.44;
+     float sd=h1(id)*2.-1.;vec2 pp=vec2(sd*(.25+.75*u*2.),yL+(.9+1.1*h1(id+3.))*u-4.6*u*u);
+     float ra=.010+.012*h1(id+7.),l=length(vec2(x,y)-pp),k2=smoothstep(ra+px*.7,ra-px*.7,l)*step(yL,pp.y)*step(h1(id+5.),imp*.7);
+     col=mix(col,pc*1.1+.35*smoothstep(ra,0.,length(vec2(x,y)-pp+vec2(.3,-.3)*ra)),k2*.9);T*=1.-k2*.9;}}
+  }
+  /* glass */
+  vec3 tint=mix(vec3(.38,.42,.44),vec3(.72,.8,.86),dark);
+  float ga=.05+.55*fr;col=mix(col,tint*(dark>.5?.55:.5),ga*mix(.55,.8,1.-dark));T*=1.-ga*.75;
+  float wall=smoothstep(.012,0.,abs(abs(x)-ri))*.3;col+=wall*tint;T*=1.-wall*.5;
+  float base=smoothstep(.09,.0,abs(y-.05))*(.25+.5*pow(nz,2.));col+=base*.22*tint;T*=1.-base*.25;
+  float by=smoothstep(.16,.5,y)*smoothstep(H+.12,H-.25,y);
+  float box=smoothstep(-.80,-.74,nx)*smoothstep(-.50,-.56,nx)*by;
+  float pane=1.-.8*smoothstep(.02,.008,abs(y-1.95));
+  col+=box*.42*pane;T*=1.-box*.3;
+  float thin=smoothstep(.05,0.,abs(nx-.84))*by;col+=thin*.5;T*=1.-thin*.35;
+  float soft=smoothstep(.25,0.,abs(nx-.62))*by;col+=soft*.05;
+  float shd=smoothstep(H,H+.2,y)*smoothstep(H+.42,H+.25,y);
+  col+=shd*(.5*smoothstep(.2,0.,abs(nx+.45))+.25*smoothstep(.1,0.,abs(nx-.6)));
+  float lip=smoothstep(.03,0.,abs(y-3.64))*.3;col+=lip;T*=1.-lip;
+  col*=in_;T=mix(1.,T,in_);
+ }
+ /* above the neck, the liquid is outside the bottle */
+ if(pour>0.&&y>=3.6){vec4 f=fall(x,y,px);f.a*=smoothstep(3.6,3.66,y);col=mix(col,f.rgb,f.a*.95);T*=1.-f.a*.95;}
+ /* cap */
+ float cy=y-cap*.62,ca=1.-smoothstep(.35,1.,cap);
+ float cr=.31-.05*smoothstep(3.55,4.02,cy)-.12*smoothstep(3.98,4.06,cy)*smoothstep(3.98,4.06,cy);
+ float cm=smoothstep(px,-px,abs(x)-cr)*smoothstep(3.46,3.47,cy)*smoothstep(4.06,4.05,cy)*ca;
+ if(cm>0.){float nx=x/cr,nz=sqrt(max(0.,1.-nx*nx));
+  float rib=.5+.5*sin(asin(clamp(nx,-1.,1.))*34.);
+  vec3 cc=vec3(.045,.045,.05)*(.6+.8*nz)+rib*.035*nz*smoothstep(3.95,3.9,cy);
+  cc+=.42*smoothstep(.16,0.,abs(nx+.52))*(.55+.45*rib)+.14*smoothstep(.08,0.,abs(nx-.76));
+  cc+=.12*smoothstep(.02,0.,abs(cy-3.95));
+  col=mix(col,cc,cm);T*=1.-cm;}
+ float sa=sh*mix(.28,.5,dark)*T;T-=sa;
+ col=pow(clamp(col,0.,1.),vec3(1./2.2));float A=1.-T;
+ /* premultiplied: highlights may exceed the coverage, which adds light */
+ o=vec4(col*max(A,.0)+col*(1.-A)*.55*in_,clamp(A,0.,1.));
+}`;
+const cv=$('c'),gl=cv.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false});
+let U=null;
+if(gl){
+ const p=gl.createProgram();
+ for(const[k,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+ gl.linkProgram(p);gl.useProgram(p);gl.bindVertexArray(gl.createVertexArray());
+ U=n=>gl.getUniformLocation(p,n);const m={},f=U;U=n=>m[n]??=f(n);
+}else $('hint').textContent="Ce navigateur n'a pas WebGL 2 : la maquette ne peut pas s'afficher.";
+
+let cur=0,b=[],from=[],to=[],ks=[],level=0,time=0,last=0,raf=0,run=null,mv=null;
+let ang=0,av=0,drag=null,slope=0,sv=0,amp=0,bub=0,cap=0,pour=0,pc=[1,1,1],shakeT=0,qs=0,qe=1,imp=0;
+const dropTime=y=>(Math.sqrt(2.5*2.5+60*(4.5-y))-2.5)/30;
+const target=r=>{let s=0;const o=r.s.map(x=>s+=x[1]);while(o.length<MAX)o.push(o.at(-1));return o};
+const cols=r=>{const o=r.s.map(x=>rgb(x[2]));while(o.length<MAX)o.push(o.at(-1));return o};
+
+const draw=()=>{if(!gl)return;
+ const d=Math.min(devicePixelRatio||1,2),w=Math.round(cv.clientWidth*d),h=Math.round(cv.clientHeight*d);
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+ gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ const k=H/SIZE,f=(n,v)=>gl.uniform1f(U(n),v);
+ gl.uniform2f(U('res'),w,h);f('t',time);f('level',level*k);f('slope',slope);f('amp',amp);f('bub',bub);f('cap',cap);f('pour',pour);f('qs',qs);f('qe',qe);f('imp',imp);
+ f('dark',getComputedStyle($('stage')).color.match(/\d+/)[0]>128?1:0);
+ gl.uniform1fv(U('B[0]'),b.map(v=>v*k));gl.uniform3fv(U('K[0]'),ks.flat());gl.uniform3fv(U('pc'),pc);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ $('stage').style.transform=`rotate(${ang}rad)`;$('side').style.opacity=1-Math.min(.88,Math.abs(ang)*3.2);$('pool').style.opacity=.55*level/SIZE;};
+
+const step=now=>{
+ const dt=Math.min((now-last)/1000,.033);last=now;time+=dt;
+ const r=R[cur];
+ if(run){ // pouring, one layer after the other
+  run.e+=dt;cap=Math.min(1,run.e/.4);
+  if(run.e>.3){const i=run.i,k=H/SIZE,base=i?to[i-1]:0;run.q+=dt;
+   const hit=dropTime(base*k),end=run.d[i]+dropTime(to[i]*k),x=Math.max(0,Math.min(1,(run.q-hit)/(end-hit)));
+   level=base+(to[i]-base)*x;pour=1;qs=run.q;qe=run.d[i];pc=ks[i];b=to.slice();
+   if(x>0&&x<1){imp+=(1-imp)*Math.min(1,dt*14);amp=Math.max(amp,.011)}
+   if(run.q>end+.14){run.q=0;run.i++;if(run.i>=r.s.length){run=null;pour=0}}}
+ }else cap+=(0-cap)*Math.min(1,dt*5);
+ if(mv){mv.e+=dt/1.1;const x=Math.min(1,mv.e),q=1-(1-x)**3;b=from.map((v,i)=>v+(to[i]-v)*q);level=mv.l+(to.at(-1)-mv.l)*q;if(x===1)mv=null}
+ if(!run||run.q<.2)imp*=Math.exp(-dt*7);
+ // bottle leans under the finger, then swings back upright
+ let goal=drag?drag.a:0;if(shakeT>0){shakeT-=dt;goal=Math.sin(shakeT*34)*.2;amp=Math.max(amp,.05);bub=1}
+ const pv=av;av+=((goal-ang)*190-av*(drag||shakeT>0?22:13))*dt;ang+=av*dt;
+ const acc=(av-pv)/Math.max(dt,.001);
+ // the liquid is a damped pendulum that looks for the horizontal
+ sv+=((Math.tan(ang)-slope)*95-sv*2.6-acc*.05)*dt;slope=Math.max(-.62,Math.min(.62,slope+sv*dt));
+ amp=Math.max(amp*Math.exp(-dt*1.5),Math.min(.05,Math.abs(sv)*.012));bub=Math.max(bub*Math.exp(-dt*.75),Math.min(.6,Math.abs(sv)*.07));
+ const rest=!run&&!mv&&!drag&&shakeT<=0&&amp<.0012&&bub<.06&&Math.abs(sv)+Math.abs(av)<.012&&cap<.01&&imp<.01;
+ if(rest){imp=amp=bub=cap=slope=ang=sv=av=0}
+ draw();raf=rest?0:requestAnimationFrame(step)};
+const wake=()=>{if(!raf){last=performance.now();raf=requestAnimationFrame(step)}};
+
+const near=v=>{const n=Math.round(v/10)*10,d=v-n;if(n>0&&Math.abs(d)<=2)return Math.abs(d)<.05?`à ${n}`:d<0?`juste avant ${n}`:`juste après ${n}`;const f=Math.floor(v/10)*10;return f?`entre ${f} et ${f+10}`:'avant 10'};
+const fr=v=>v.toFixed(1).replace('.',',');
+const labels=()=>{
+ const s=R[cur].s,h=$('side').clientHeight,o=target(R[cur]);
+ const y=s.map((_,i)=>toTop(o[i])/100*h),p=y.slice(),gap=50;
+ p[0]=Math.min(p[0],h-30);for(let i=1;i<p.length;i++)p[i]=Math.min(p[i],p[i-1]-gap);
+ $('labels').innerHTML=s.map((x,i)=>`<li style="top:${p[i]}px"><strong>${i+1}. ${x[0]}</strong>${fr(x[1])} mL, ${near(o[i])}</li>`).join('');
+ const st=$('stage').getBoundingClientRect(),sd=$('side').getBoundingClientRect(),x0=st.left+$('stage').offsetWidth*.835-sd.left;
+ $('lines').innerHTML=s.map((x,i)=>`<path d="M${x0} ${y[i]}L4 ${y[i]}L20 ${p[i]}" fill="none" stroke="${x[2]}" stroke-width="2"/><circle cx="20" cy="${p[i]}" r="4" fill="${x[2]}"/>`).join('');
+ $('pool').style.background=s.at(-1)[2]};
+const begin=()=>{to=target(R[cur]);ks=cols(R[cur]);b=to.slice();mv=null;
+ if(still){level=to.at(-1);draw();return}
+ level=0;run={e:0,i:0,q:0,d:R[cur].s.map(x=>.18+1.7*Math.sqrt(x[1]/SIZE))};wake()};
+const pick=i=>{const old=b.slice();cur=i;to=target(R[i]);ks=cols(R[i]);run=null;pour=0;
+ [...$('recipes').children].forEach((e,j)=>e.setAttribute('aria-pressed',j===i));labels();
+ if(still){b=to.slice();level=to.at(-1);draw();return}
+ from=old;mv={e:0,l:level};amp=.03;bub=Math.max(bub,.3);wake()};
+
+$('marks').innerHTML=[10,20,30,40,50,60,70].map(v=>`<span class="mark" style="top:${toTop(v)}%"><b>${v}</b></span>`).join('');
+$('recipes').innerHTML=R.map((r,i)=>`<button id="r${i}" aria-pressed="${i===0}">${r.n}</button>`).join('');
+R.forEach((_,i)=>$('r'+i).onclick=()=>pick(i));
+$('pour').onclick=begin;$('shake').onclick=()=>{if(!still){shakeT=.75;wake()}};
+const st=$('stage');
+st.onpointerdown=e=>{if(still)return;drag={x:e.clientX,a:ang};st.setPointerCapture(e.pointerId);amp=Math.max(amp,.02);wake()};
+st.onpointermove=e=>{if(drag)drag.a=Math.max(-.5,Math.min(.5,(e.clientX-drag.x)*.005))};
+st.onpointerup=st.onpointercancel=()=>{drag=null};
+const ro=new ResizeObserver(()=>{const a=$('stage').style.transform;$('stage').style.transform='none';labels();$('stage').style.transform=a;if(!raf&&b.length)draw()});ro.observe(st);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>raf||draw());
+document.fonts?.ready.then(labels);
+labels();begin();
+}
+</script>
+</body>
+</html>

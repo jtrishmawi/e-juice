@@ -1,7 +1,7 @@
 ---
 title: "Je garde ce que j'aime, les ratés ne reviennent plus"
 ticket: 2
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "219eaf71b588d04d0459a4d0ba5dc5cb4d101ca8"
