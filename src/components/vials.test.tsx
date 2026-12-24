@@ -512,8 +512,10 @@ describe("Vials", () => {
     await screen.findByText(/racheté/);
     expect(screen.queryByRole("heading", { name: "Anciens arômes" })).toBeNull();
     expect(items()).toHaveLength(1);
-    expect(document.activeElement).toBe(
-      screen.getByRole("heading", { name: "Fraise" })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "Fraise" })
+      )
     );
   });
 
