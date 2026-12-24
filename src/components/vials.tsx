@@ -18,7 +18,13 @@ import { VialForm } from "@/components/vial-form";
 import { Stock } from "@/hooks/use-stock";
 import { formatNumber } from "@/lib/utils";
 import { Bottle } from "@/models/Bottle";
-import { getFlavorName, sortVials, Vial, VialChange } from "@/models/Vial";
+import {
+  getFlavorKey,
+  getFlavorName,
+  sortVials,
+  Vial,
+  VialChange,
+} from "@/models/Vial";
 import { useEffect, useId, useRef, useState } from "react";
 
 /** Two vials can hold the same flavor: what is left tells them apart. */
@@ -44,7 +50,8 @@ type Removal = {
 };
 
 export const Vials = ({ stock }: { stock: Stock }) => {
-  const { status, vials, bottles, retry, connect, disconnect, change } = stock;
+  const { status, vials, bottles, tastes, retry, connect, disconnect, change } =
+    stock;
   /** The id of the vial in the form, or a new one. */
   const [editing, setEditing] = useState<number | "new">();
   /** Read out by screen readers. */
@@ -227,6 +234,24 @@ export const Vials = ({ stock }: { stock: Stock }) => {
 
   const { available, past } = sortVials(vials ?? []);
 
+  /** Blank when they were searched and not found, missing before that. */
+  const tastesByFlavor = new Map(
+    tastes?.map((one) => [getFlavorKey(one), one.tastes])
+  );
+
+  const tastesOf = (vial: Vial) => {
+    const known = tastesByFlavor.get(getFlavorKey(vial));
+    return (
+      <p className="text-sm wrap-anywhere">
+        {known === undefined
+          ? "Saveurs : pas encore cherchées"
+          : known
+            ? `Saveurs : ${known}`
+            : "Saveurs inconnues : modifiez l'arôme pour les écrire"}
+      </p>
+    );
+  };
+
   const failureOf = (vialId?: number) => (
     <p role="alert" className="text-destructive text-sm empty:hidden">
       {failure?.vialId === vialId ? failure?.text : undefined}
@@ -236,6 +261,7 @@ export const Vials = ({ stock }: { stock: Stock }) => {
   const editForm = (vial: Vial) => (
     <VialForm
       vial={vial}
+      tastes={tastesByFlavor.get(getFlavorKey(vial))}
       title={<h3 className="font-semibold">{`Modifier ${vial.name}`}</h3>}
       onSave={(data) => update(vial.id, data)}
       onCancel={() => closeForm(vial.id, editButton(vial.id))}
@@ -374,6 +400,7 @@ export const Vials = ({ stock }: { stock: Stock }) => {
                           <p className="text-sm">
                             {`Dosage : ${formatNumber(vial.dosage)} %`}
                           </p>
+                          {tastesOf(vial)}
                           <div className="flex flex-wrap gap-2 pt-1">
                             {actions(vial, getVialName(vial))}
                             <Button
@@ -413,6 +440,7 @@ export const Vials = ({ stock }: { stock: Stock }) => {
                       ) : (
                         <div className="space-y-2">
                           {heading(vial)}
+                          {tastesOf(vial)}
                           <div className="flex flex-wrap gap-2">
                             {actions(vial, getFlavorName(vial))}
                           </div>

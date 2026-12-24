@@ -49,6 +49,14 @@ const MIGRATIONS = [
      PRIMARY KEY (bottle_id, position, vial_id),
      FOREIGN KEY (bottle_id, position) REFERENCES ingredients ON DELETE CASCADE
    ) STRICT;`,
+  // Per flavor and not per vial. Blank when a search found nothing.
+  `CREATE TABLE tastes (
+     flavor_key TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     brand TEXT NOT NULL,
+     tastes TEXT NOT NULL
+   ) STRICT;
+   ALTER TABLE bottles ADD COLUMN is_proposed INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Does all of it or nothing. Takes the write lock first. */

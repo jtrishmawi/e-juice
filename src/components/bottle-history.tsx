@@ -56,6 +56,9 @@ export const BottleHistory = ({
               <p className="text-sm">
                 {`${formatDecimal(bottle.volume)} mL à ${formatNumber(bottle.nicotine)} mg/mL (volume proposé : ${formatDecimal(bottle.proposed_volume)} mL)`}
               </p>
+              {bottle.is_proposed && (
+                <p className="text-sm">Mélange proposé par l&apos;IA</p>
+              )}
               {bottle.ingredients.map((ingredient, index) => (
                 <p key={index} className="text-sm wrap-anywhere">
                   {describeIngredient(ingredient)}

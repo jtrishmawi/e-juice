@@ -35,11 +35,14 @@ const fieldsSchema = z.object({
   remaining: inputValue,
   dosage: inputValue,
   vg_percentage: inputValue,
+  tastes: z.string(),
 });
+
+type SavedValues = VialData & { tastes: string };
 
 /** The vial schema also reports what is missing, which its type leaves out. */
 const formSchema = fieldsSchema.pipe(
-  vialSchema as unknown as z.ZodType<VialData, z.output<typeof fieldsSchema>>
+  vialSchema as unknown as z.ZodType<SavedValues, z.output<typeof fieldsSchema>>
 );
 
 type FormValues = z.input<typeof formSchema>;
@@ -47,19 +50,27 @@ type FormValues = z.input<typeof formSchema>;
 type VialFormProps = {
   /** A new one when it is missing. */
   vial?: Vial;
+  /** The ones of its flavor. Blank when a search found nothing. */
+  tastes?: string;
   title: ReactNode;
   /**
-   * Returns the reason when it could not be saved. What is left is missing when
-   * it was not changed.
+   * Returns the reason when it could not be saved. What is left and the tastes
+   * are missing when they were not changed.
    */
   onSave: (vial: VialChange) => Promise<string | undefined>;
   onCancel: () => void;
 };
 
-export const VialForm = ({ vial, title, onSave, onCancel }: VialFormProps) => {
+export const VialForm = ({
+  vial,
+  tastes,
+  title,
+  onSave,
+  onCancel,
+}: VialFormProps) => {
   const [isAdvanced, setIsAdvanced] = useState(false);
   const [error, setError] = useState("");
-  const form = useForm<FormValues, unknown, VialData>({
+  const form = useForm<FormValues, unknown, SavedValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
       name: vial?.name ?? "",
@@ -68,6 +79,7 @@ export const VialForm = ({ vial, title, onSave, onCancel }: VialFormProps) => {
       remaining: vial?.remaining ?? "",
       dosage: vial?.dosage ?? "",
       vg_percentage: vial?.vg_percentage ?? DEFAULT_VG_PERCENTAGE,
+      tastes: tastes ?? "",
     },
   });
   const { control, formState, handleSubmit, resetField } = form;
@@ -83,7 +95,9 @@ export const VialForm = ({ vial, title, onSave, onCancel }: VialFormProps) => {
   const submit = handleSubmit(
     async (data) => {
       setError("");
-      const change = isRemainingKept ? { ...data, remaining: undefined } : data;
+      const change: VialChange = { ...data };
+      if (isRemainingKept) change.remaining = undefined;
+      if (!dirtyFields.tastes) change.tastes = undefined;
       setError((await onSave(change)) ?? "");
     },
     // Its message would stay out of sight.
@@ -165,6 +179,24 @@ export const VialForm = ({ vial, title, onSave, onCancel }: VialFormProps) => {
             "À l'œil. Laissez vide pour un flacon plein."
           )}
           {numberField("dosage", "Dosage conseillé, en %")}
+          <FormField
+            control={control}
+            name="tastes"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Saveurs (facultatif)</FormLabel>
+                <FormControl>
+                  <Input autoComplete="off" {...field} />
+                </FormControl>
+                <FormDescription>
+                  {tastes === ""
+                    ? "Pour les mélanges. L'IA ne les a pas trouvées."
+                    : "Pour les mélanges. Vides, elles seront cherchées par l'IA."}
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
         </div>
         <Collapsible open={isAdvanced} onOpenChange={setIsAdvanced}>
           <CollapsibleTrigger asChild>

@@ -13,7 +13,7 @@ Package manager is pnpm (see `pnpm-lock.yaml`). pnpm settings live in `pnpm-work
 
 Deployed on Coolify through the `Dockerfile` (Node 26). Keep its pnpm version on the same major as local pnpm: pnpm 9 rejects `pnpm-workspace.yaml` without a `packages` field.
 
-The server needs `APP_PASSWORD` (see `.env.example`; `.env.local` in development) and, in the image, persistent storage mounted on `/app/data`. Without the first nobody can connect; without the second every deployment loses the vials. The calculator needs neither.
+The server needs `APP_PASSWORD` (see `.env.example`; `.env.local` in development) and, in the image, persistent storage mounted on `/app/data`. Without the first nobody can connect; without the second every deployment loses the vials. `KEYOF_TOKEN` (and `KEYOF_API_URL`, if the default address cannot be reached) is only needed for the mixes. The calculator needs none of them.
 
 Held back on purpose: ESLint 9 (the React, import and jsx-a11y plugins do not accept 10) and TypeScript 6.0 (`typescript-eslint` requires <6.1).
 
@@ -45,6 +45,10 @@ Data flow:
    - `src/server/` is server only: `database.ts` (built-in `node:sqlite`, one file, opened on first use because the build has none; add migrations at the end, never edit one), `session.ts` (password, 90-day sessions, 15-minute block after 5 failures), `vials.ts` and `bottles.ts` (queries; a bottle and what it takes from the stock are saved together, once per `key` chosen by the browser, so that a confirmation can be sent again) and `http.ts` (`requireSession`, which every route except the login must call first).
    - `src/app/api/` holds the routes. Every change answers with all the vials and bottles. `src/server/api.test.ts` calls them against a real temporary database.
    - `src/hooks/use-stock.ts` is the client side, called once in `home-tabs.tsx` for both tabs. `flavor-select.tsx` and `bottle-card.tsx` (shortages, confirmation) belong to the recipe and must never prevent it from calculating; `vials.tsx`, `vial-form.tsx`, `bottle-history.tsx` and `login-form.tsx` are the "Mes arômes" screens.
+7. The mixes are proposed by the AI (the `research` agent of the private Keyof API) from the tastes of the flavors:
+   - `src/models/Mix.ts` keeps the rules out of the AI's hands: `readMixes` drops the answers that break them, `doseMixes` turns shares into dosages, volumes and shortages, and sorts, `drawFlavor` picks the first flavor at random, `isSameMix` tells whether a bottle comes from a proposal.
+   - `src/server/keyof.ts` starts a run and polls it; the token never leaves it. `src/server/mixes.ts` first searches the missing tastes (saved per flavor by `tastes.ts`, blank when not found, searched once), then asks for the mixes. It takes minutes, so `POST /api/mixes` answers at once and the search stays in memory, one at a time; `GET` follows it.
+   - `src/hooks/use-mixes.ts` polls it, apart from the queue of stock changes. `mix-card.tsx` shows the mixes to the volume of the recipe; choosing one only fills the form. `src/server/mixes.test.ts` runs all of it against a fake Keyof API.
 
 Conventions:
 - All percentages are entered as whole numbers (e.g. `50` for 50%) in the form and in model constructors; the models divide by 100 internally. Keep this when adding fields.

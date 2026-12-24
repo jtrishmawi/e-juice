@@ -4,6 +4,7 @@ import { Bottle } from "@/components/bottle";
 import { BottleCard } from "@/components/bottle-card";
 import { BottleSizeField } from "@/components/bottle-size-field";
 import { FlavorSelect } from "@/components/flavor-select";
+import { MixCard } from "@/components/mix-card";
 import { RecipeCard } from "@/components/recipe-card";
 import { Button } from "@/components/ui/button";
 import { Fieldset } from "@/components/ui/fieldset";
@@ -22,6 +23,7 @@ import { Stock } from "@/hooks/use-stock";
 import { inputValue, toNumber } from "@/lib/input-value";
 import { cn } from "@/lib/utils";
 import { BOOSTER_VOLUME, proposeVolume, Recipe } from "@/models/Recipe";
+import { DosedFlavor, isSameMix } from "@/models/Mix";
 import { FlavorStock } from "@/models/Stock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleX, PlusCircle } from "lucide-react";
@@ -123,6 +125,8 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
   const [isSimpleMode, setIsSimpleMode] = useState(true);
   // Keeps the field blank while a new volume is being typed.
   const [isVolumeCleared, setIsVolumeCleared] = useState(false);
+  /** The last mix that filled the recipe, which can have changed since. */
+  const [pickedMix, setPickedMix] = useState<DosedFlavor[]>();
   const form = useForm<FormValues>({
     // The form keeps what was typed: only the calculation needs numbers.
     resolver: zodResolver(formSchema, undefined, { raw: true }),
@@ -130,9 +134,9 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
     defaultValues: DEFAULT_VALUES,
   });
 
-  const { control, formState, getValues, setValue } = form;
+  const { control, formState, getValues, setValue, trigger } = form;
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, replace } = useFieldArray({
     control,
     name: "flavors",
   });
@@ -153,6 +157,19 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
     setValue(`flavors.${index}.dosage`, vial.dosage, options);
     setValue(`flavors.${index}.vg_percentage`, vial.vg_percentage, options);
     setValue(`flavors.${index}.stock`, { name, brand });
+  };
+
+  const pickMix = (flavors: DosedFlavor[]) => {
+    replace(
+      flavors.map(({ name, brand, dosage, vg_percentage }) => ({
+        name,
+        dosage,
+        vg_percentage,
+        stock: { name, brand },
+      }))
+    );
+    setPickedMix(flavors);
+    void trigger("flavors");
   };
 
   /** An invalid value would block the recipe from a field that is not shown. */
@@ -316,6 +333,9 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
               stock={stock}
               data={data}
               recipe={recipe}
+              isProposed={
+                !!data && !!pickedMix && isSameMix(data.flavors, pickedMix)
+              }
               onVolumeChange={(volume) =>
                 setValue("batch_volume", String(volume), {
                   shouldValidate: true,
@@ -440,6 +460,7 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
               </div>
             ))}
           </Fieldset>
+          {stock && <MixCard stock={stock} data={data} onPick={pickMix} />}
           {!isSimpleMode && (
             <>
               <Fieldset

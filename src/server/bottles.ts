@@ -20,7 +20,8 @@ export const listBottles = (): Bottle[] => {
 
   return database
     .prepare(
-      `SELECT id, key, confirmed_at, proposed_volume, volume, nicotine
+      `SELECT id, key, confirmed_at, proposed_volume, volume, nicotine,
+         is_proposed
        FROM bottles ORDER BY confirmed_at DESC, id DESC`
     )
     .all()
@@ -28,6 +29,7 @@ export const listBottles = (): Bottle[] => {
       (bottle) =>
         ({
           ...bottle,
+          is_proposed: bottle.is_proposed === 1,
           ingredients: ingredients
             .filter(({ bottle_id }) => bottle_id === bottle.id)
             .map(({ bottle_id: _, ...ingredient }) => ingredient),
@@ -41,11 +43,17 @@ export const confirmBottle = ({ ingredients, ...bottle }: BottleData) =>
     const database = getDatabase();
     const { changes, lastInsertRowid } = database
       .prepare(
-        `INSERT INTO bottles (key, confirmed_at, proposed_volume, volume, nicotine)
-         VALUES (:key, :confirmed_at, :proposed_volume, :volume, :nicotine)
+        `INSERT INTO bottles (key, confirmed_at, proposed_volume, volume,
+           nicotine, is_proposed)
+         VALUES (:key, :confirmed_at, :proposed_volume, :volume,
+           :nicotine, :is_proposed)
          ON CONFLICT (key) DO NOTHING`
       )
-      .run({ ...bottle, confirmed_at: Date.now() });
+      .run({
+        ...bottle,
+        is_proposed: Number(bottle.is_proposed),
+        confirmed_at: Date.now(),
+      });
     if (changes === 0) return;
 
     const addIngredient = database.prepare(

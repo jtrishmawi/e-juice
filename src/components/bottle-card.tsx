@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 const describeBottle = (
   data: StockRecipeData,
   recipe: Extract<RecipeType, { error?: undefined }>
-): Omit<BottleData, "key"> => ({
+): Omit<BottleData, "key" | "is_proposed"> => ({
   proposed_volume: proposeVolume(data),
   volume: recipe.volume,
   nicotine: data.batch_nicotin_concentration,
@@ -45,6 +45,8 @@ type BottleCardProps = {
   /** Missing while a field holds no usable value. */
   data?: StockRecipeData;
   recipe?: RecipeType;
+  /** The recipe is a mix the AI proposed. */
+  isProposed: boolean;
   onVolumeChange: (volume: number) => void;
   /** Uses the flavor in place of the ones on these lines. */
   onReplace: (indexes: number[], flavor: FlavorStock) => void;
@@ -57,6 +59,7 @@ export const BottleCard = ({
   stock,
   data,
   recipe,
+  isProposed,
   onVolumeChange,
   onReplace,
   onConnect,
@@ -107,7 +110,7 @@ export const BottleCard = ({
     }
   };
 
-  const confirm = (confirmed: Omit<BottleData, "key">) =>
+  const confirm = (confirmed: ReturnType<typeof describeBottle>) =>
     once(async () => {
       const attempt: SentBottle = {
         // The same key again, so that a lost answer does not count twice.
@@ -120,6 +123,7 @@ export const BottleCard = ({
       setIsSending(true);
       const result = await change("/api/bottles", "POST", {
         key: attempt.key,
+        is_proposed: isProposed,
         ...confirmed,
       });
       setIsSending(false);

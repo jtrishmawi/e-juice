@@ -20,6 +20,8 @@ export const bottleSchema = z.object({
   volume: z.number().positive(),
   /** In mg/mL. */
   nicotine: z.number().min(0),
+  /** Its flavors and dosages are the ones of a mix the AI proposed. */
+  is_proposed: z.boolean().default(false),
   /** In pouring order. */
   ingredients: ingredientSchema.array().min(1).max(100),
 });

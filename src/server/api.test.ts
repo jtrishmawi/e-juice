@@ -382,6 +382,7 @@ describe("bottles", () => {
         proposed_volume: 66.66666666666667,
         volume: 66.66666666666667,
         nicotine: 3,
+        is_proposed: false,
         ingredients: [
           {
             kind: "flavor",
@@ -546,6 +547,35 @@ describe("bottles", () => {
     expect(await remainingWith(cookie)).toEqual([30]);
   });
 
+  it("remembers which ones were proposed by the AI", async () => {
+    const cookie = await connect();
+    await confirm(cookie, { ...bottle(), is_proposed: true });
+    vi.setSystemTime(START.getTime() + DAY);
+    await confirm(cookie, bottle(OTHER_KEY));
+    expect(
+      (await bottlesWith(cookie)).map(({ is_proposed }) => is_proposed)
+    ).toEqual([false, true]);
+  });
+
+  it("upgrades a database that already holds bottles", async () => {
+    const cookie = await connect();
+    await addVials(cookie, 30);
+    await confirm(cookie);
+    // As left by the version without mixes.
+    server
+      .stop()
+      .exec(
+        "DROP TABLE tastes; ALTER TABLE bottles DROP COLUMN is_proposed; PRAGMA user_version = 2"
+      );
+    server.stop().close();
+    server = await start();
+
+    expect(await remainingWith(cookie)).toEqual([20.67]);
+    expect(await bottlesWith(cookie)).toMatchObject([
+      { key: KEY, is_proposed: false },
+    ]);
+  });
+
   it("upgrades a database that already holds vials", async () => {
     const cookie = await connect();
     await addVials(cookie, 30);
@@ -553,7 +583,7 @@ describe("bottles", () => {
     server
       .stop()
       .exec(
-        "DROP TABLE withdrawals; DROP TABLE ingredients; DROP TABLE bottles; PRAGMA user_version = 1"
+        "DROP TABLE tastes; DROP TABLE withdrawals; DROP TABLE ingredients; DROP TABLE bottles; PRAGMA user_version = 1"
       );
     server.stop().close();
     server = await start();

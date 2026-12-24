@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod/v4";
 import { listBottles } from "./bottles";
 import { isConnected, SESSION_COOKIE } from "./session";
+import { listTastes } from "./tastes";
 import { listVials } from "./vials";
 
 const HEADERS = { "Cache-Control": "no-store" };
@@ -9,12 +10,16 @@ const HEADERS = { "Cache-Control": "no-store" };
 export const sendError = (status: number, error: string) =>
   Response.json({ error }, { status, headers: HEADERS });
 
+export const sendJson = (content: unknown) =>
+  Response.json(content, { headers: HEADERS });
+
 /** Every change answers with all of it, which the screen then shows. */
 export const sendStock = () =>
-  Response.json(
-    { vials: listVials(), bottles: listBottles() },
-    { headers: HEADERS }
-  );
+  sendJson({
+    vials: listVials(),
+    bottles: listBottles(),
+    tastes: listTastes(),
+  });
 
 /** Missing when the body is not what the schema expects. */
 export const readBody = async <Schema extends z.ZodType>(

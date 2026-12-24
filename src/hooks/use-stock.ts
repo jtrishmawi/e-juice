@@ -1,19 +1,27 @@
 import { Bottle } from "@/models/Bottle";
+import { FlavorTastes } from "@/models/Mix";
 import { Vial } from "@/models/Vial";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const TIMEOUT = 10_000;
 
-type StockData = { vials: Vial[]; bottles: Bottle[] };
+type StockData = {
+  vials: Vial[];
+  bottles: Bottle[];
+  tastes: FlavorTastes[];
+};
 
-type Answer = { status: number; error?: string } & Partial<StockData>;
+type Answer<Content = StockData> = {
+  status: number;
+  error?: string;
+} & Partial<Content>;
 
 /** Missing when the server does not answer, or not as expected. */
-const send = async (
+export const send = async <Content = StockData>(
   path: string,
   method = "GET",
   body?: unknown
-): Promise<Answer | undefined> => {
+): Promise<Answer<Content> | undefined> => {
   try {
     const response = await fetch(path, {
       method,
@@ -30,15 +38,16 @@ const send = async (
 
 const isUnauthorized = (answer: Answer | undefined) => answer?.status === 401;
 
-/** The vials and bottles stay when the session expires, to go on after. */
+/** The lists stay when the session expires, to go on after. */
 type StockState = {
   status: "loading" | "ready" | "disconnected" | "unreachable";
 } & Partial<StockData>;
 
-const getReadyState = ({ vials, bottles }: Answer): StockState => ({
+const getReadyState = ({ vials, bottles, tastes }: Answer): StockState => ({
   status: "ready",
   vials,
   bottles,
+  tastes,
 });
 
 const expire = (current: StockState): StockState => ({
@@ -154,7 +163,7 @@ export const useStock = () => {
     return result;
   };
 
-  return { ...state, retry, connect, disconnect, change };
+  return { ...state, refresh: load, retry, connect, disconnect, change };
 };
 
 export type Stock = ReturnType<typeof useStock>;

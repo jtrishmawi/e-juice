@@ -1,5 +1,6 @@
 import { Vial, VialChange, VialData } from "@/models/Vial";
 import { getDatabase, transact } from "./database";
+import { copyTastes, forgetTastes, setTastes } from "./tastes";
 
 export const listVials = (): Vial[] =>
   getDatabase()
@@ -10,14 +11,17 @@ export const listVials = (): Vial[] =>
     // Rows have no prototype, unlike the objects the rest of the code uses.
     .map((row) => ({ ...row }) as Vial);
 
-export const addVial = (vial: VialData) => {
-  getDatabase()
-    .prepare(
-      `INSERT INTO vials (name, brand, size, remaining, dosage, vg_percentage)
-       VALUES (:name, :brand, :size, :remaining, :dosage, :vg_percentage)`
-    )
-    .run({ ...vial });
-};
+export const addVial = ({ tastes, ...vial }: VialData) =>
+  transact(() => {
+    getDatabase()
+      .prepare(
+        `INSERT INTO vials (name, brand, size, remaining, dosage, vg_percentage)
+         VALUES (:name, :brand, :size, :remaining, :dosage, :vg_percentage)`
+      )
+      .run({ ...vial });
+    // Left blank: another vial of the flavor can already have some.
+    if (tastes) setTastes(vial, tastes);
+  });
 
 /** No bottle finished a vial that holds something again. */
 export const forgetRefilledVials = () => {
@@ -29,9 +33,10 @@ export const forgetRefilledVials = () => {
 };
 
 /** These return whether the vial exists. */
-export const updateVial = (id: number, vial: VialChange) => {
+export const updateVial = (id: number, { tastes, ...vial }: VialChange) => {
   let isFound = false;
   transact(() => {
+    const old = listVials().find((one) => one.id === id);
     isFound =
       getDatabase()
         .prepare(
@@ -43,6 +48,10 @@ export const updateVial = (id: number, vial: VialChange) => {
         )
         .run({ ...vial, remaining: vial.remaining ?? null, id }).changes > 0;
     forgetRefilledVials();
+    if (!old || !isFound) return;
+    if (tastes === undefined) copyTastes(old, vial);
+    else if (tastes) setTastes(vial, tastes);
+    else forgetTastes(vial);
   });
   return isFound;
 };

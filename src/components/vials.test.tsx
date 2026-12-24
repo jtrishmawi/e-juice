@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { Bottle, BottleData, bottleSchema } from "@/models/Bottle";
+import { FlavorTastes, MixSearch } from "@/models/Mix";
 import { Vial, vialSchema } from "@/models/Vial";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -27,6 +29,10 @@ const CITRON: Vial = { ...FRAISE, id: 2, name: "Citron", brand: "" };
 const server = {
   vials: [] as Vial[],
   bottles: [] as Bottle[],
+  tastes: [] as FlavorTastes[],
+  search: { status: "none" } as MixSearch,
+  /** What the last search for mixes asked for. */
+  asked: undefined as unknown,
   isConnected: true,
   isDown: false,
   /** Makes the change, but its answer never arrives. */
@@ -74,6 +80,24 @@ const confirmBottle = ({ ingredients, ...bottle }: BottleData) => {
   }
 };
 
+const answerWithStock = () => {
+  const { vials, bottles, tastes } = server;
+  return answer(200, { vials, bottles, tastes });
+};
+
+/** Keeps the tastes apart from the vial, as the server does. */
+const readVial = (data: unknown) => {
+  const { tastes, ...vial } = vialSchema.parse(data);
+  if (tastes !== undefined) {
+    const { name, brand } = vial;
+    server.tastes = [
+      ...server.tastes.filter((one) => one.name !== name),
+      ...(tastes ? [{ name, brand, tastes }] : []),
+    ];
+  }
+  return vial;
+};
+
 const handle = async (path: string, { method = "GET", body }: RequestInit) => {
   server.requests.push(`${method} ${path}`);
   if (server.isDown) throw new TypeError("Failed to fetch");
@@ -91,6 +115,14 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
   }
   if (!server.isConnected) return answer(401, { error: "Connectez-vous." });
 
+  if (path === "/api/mixes") {
+    if (method === "POST") {
+      server.asked = data.flavor;
+      server.search = { status: "tasting" };
+    }
+    return answer(200, { search: server.search });
+  }
+
   if (method !== "GET") await server.delay;
 
   const id = Number(path.split("/")[3]);
@@ -98,7 +130,7 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
     if (method === "POST") confirmBottle(bottleSchema.parse(data));
     else server.bottles = server.bottles.filter((bottle) => bottle.id !== id);
     if (server.losesAnswer) throw new TypeError("Lost");
-    return answer(200, { vials: server.vials, bottles: server.bottles });
+    return answerWithStock();
   }
   if (id && !server.vials.some((vial) => vial.id === id)) {
     return answer(404, { error: "Ce flacon n'existe plus." });
@@ -111,19 +143,23 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
       { ...bought, id: nextId, remaining: bought.size },
     ];
   } else if (method === "POST") {
-    server.vials = [...server.vials, { ...vialSchema.parse(data), id: nextId }];
+    server.vials = [...server.vials, { ...readVial(data), id: nextId }];
   } else if (method === "PUT") {
     server.vials = server.vials.map((vial) =>
       vial.id === id
-        ? { ...vialSchema.parse({ remaining: vial.remaining, ...data }), id }
+        ? { ...readVial({ remaining: vial.remaining, ...data }), id }
         : vial
     );
   } else if (method === "DELETE") {
     server.vials = server.vials.filter((vial) => vial.id !== id);
   }
   if (server.losesAnswer && method !== "GET") throw new TypeError("Lost");
-  return answer(200, { vials: server.vials, bottles: server.bottles });
+  return answerWithStock();
 };
+
+/** Following the search for mixes changes nothing. */
+const changes = () =>
+  server.requests.filter((request) => !request.startsWith("GET"));
 
 const openTab = (name: string) =>
   fireEvent.mouseDown(screen.getByRole("tab", { name }));
@@ -145,6 +181,7 @@ const NAME = "Nom";
 const SIZE = /^Taille du flacon/;
 const REMAINING = /^Reste, en mL/;
 const DOSAGE = /^Dosage conseillé/;
+const TASTES = /^Saveurs/;
 
 const items = () =>
   screen.queryAllByRole("listitem").map((item) => item.textContent);
@@ -153,6 +190,9 @@ beforeEach(() => {
   Object.assign(server, {
     vials: [FRAISE],
     bottles: [],
+    tastes: [],
+    search: { status: "none" },
+    asked: undefined,
     isConnected: true,
     isDown: false,
     losesAnswer: false,
@@ -329,7 +369,39 @@ describe("Vials", () => {
       await screen.findByText("Saisissez un nombre entre 0 et 100.")
     ).toBeTruthy();
 
-    expect(server.requests).toEqual(["GET /api/vials"]);
+    expect(changes()).toEqual([]);
+  });
+
+  it("shows the tastes of a flavor, and corrects them", async () => {
+    server.vials = [FRAISE, CITRON, { ...FRAISE, id: 3, name: "Remon" }];
+    server.tastes = [
+      { name: "Fraise", brand: "Kung Fruits", tastes: "fraise, fraîcheur" },
+      { name: "Citron", brand: "", tastes: "" },
+    ];
+    await openVials();
+    // Sorted by name.
+    expect(items()[0]).toContain("Saveurs inconnues");
+    expect(items()[1]).toContain("Saveurs : fraise, fraîcheur");
+    expect(items()[2]).toContain("Saveurs : pas encore cherchées");
+
+    click(/^Modifier Fraise/);
+    const field = screen.getByLabelText<HTMLInputElement>(TASTES);
+    expect(field.value).toBe("fraise, fraîcheur");
+    fill(TASTES, "fraise des bois");
+    click("Enregistrer");
+    await waitFor(() =>
+      expect(items()[1]).toContain("Saveurs : fraise des bois")
+    );
+  });
+
+  it("does not send tastes that were not touched", async () => {
+    server.tastes = [{ name: "Fraise", brand: "Kung Fruits", tastes: "" }];
+    await openVials();
+    click(/^Modifier Fraise/);
+    fill(DOSAGE, "12");
+    click("Enregistrer");
+    await screen.findByText(/Dosage : 12\s%/);
+    expect(server.tastes).toHaveLength(1);
   });
 
   it("keeps the input when the server does not answer", async () => {
@@ -580,12 +652,13 @@ describe("BottleCard", () => {
 
   it("only calculates until the bottle is confirmed", async () => {
     await openRecipe({ ...FRAISE, remaining: 30 });
-    expect(server.requests).toEqual(["GET /api/vials"]);
+    expect(changes()).toEqual([]);
 
     click(CONFIRM);
 
     expect(await screen.findByText(/^Bouteille de .* enregistrée/)).toBeTruthy();
-    expect(screen.getByRole("option", { name: /^Fraise/ }).textContent).toBe(
+    const picker = within(screen.getByLabelText(PICKER));
+    expect(picker.getByRole("option", { name: /^Fraise/ }).textContent).toBe(
       "Fraise, Kung Fruits (20,7 mL)"
     );
     expect(screen.queryByRole("button", { name: CONFIRM })).toBeNull();
@@ -818,5 +891,235 @@ describe("BottleCard", () => {
 
     openTab("Recette");
     expect(button(CONFIRM)).toBeTruthy();
+  });
+});
+
+describe("MixCard", () => {
+  const ASK = "Proposer des mélanges";
+  const CONFIRM = "J'ai préparé cette bouteille";
+  const A: Vial = { ...FRAISE, id: 1, name: "Ananas", brand: "", dosage: 12, remaining: 30 };
+  const B: Vial = { ...A, id: 2, name: "Banane", dosage: 14 };
+  const C: Vial = { ...A, id: 3, name: "Cerise", remaining: 0 };
+
+  const done = (...others: Vial[]): MixSearch => ({
+    status: "done",
+    first: { name: "Ananas", brand: "" },
+    mixes: others.map(({ name }) => ({
+      flavors: [
+        { name: "Ananas", brand: "", share: 50 },
+        { name, brand: "", share: 50 },
+      ],
+      reason: `${name} adoucit l'ananas.`,
+    })),
+  });
+
+  const open = async (search: MixSearch, ...vials: Vial[]) => {
+    server.vials = vials;
+    server.search = search;
+    render(<HomeTabs />);
+    await screen.findByRole("heading", { name: "Idées de mélanges" });
+  };
+
+  const mixTexts = async () =>
+    (await screen.findAllByRole("button", { name: /^Choisir ce mélange/ })).map(
+      (one) => one.closest("li")!.textContent!.replace(/\s/g, " ")
+    );
+
+  const values = (label: string) =>
+    screen.getAllByLabelText<HTMLInputElement>(label).map(({ value }) => value);
+
+  const rowTexts = () =>
+    screen.getAllByRole("row").map((row) => row.textContent);
+
+  it("is not there without a flavor to start from", async () => {
+    server.vials = [C];
+    render(<HomeTabs />);
+    await screen.findByLabelText("Arôme de ma liste");
+    expect(screen.queryByText("Idées de mélanges")).toBeNull();
+  });
+
+  it("shows the dosages, the volumes and why they go together", async () => {
+    await open(done(B), A, B);
+    const [text] = await mixTexts();
+    expect(text).toContain("Ananas : 6 %, 4,0 mL");
+    expect(text).toContain("Banane : 7 %, 4,7 mL");
+    expect(text).toContain("Banane adoucit l'ananas.");
+    expect(text).not.toMatch(/manque|racheter/);
+  });
+
+  it("shows what is missing and what to buy again, last", async () => {
+    await open(done(C, B), A, B, C);
+    const texts = await mixTexts();
+    expect(texts[0]).toContain("Banane");
+    expect(texts[1]).toContain(
+      "Cerise : 6 %, 4,0 mL, il manque 4,0 mL, à racheter"
+    );
+  });
+
+  it("follows the volume of the recipe", async () => {
+    await open(done(B), A, B);
+    await mixTexts();
+    fill("Volume total", "50");
+    expect((await mixTexts())[0]).toContain("Ananas : 6 %, 3,0 mL");
+    fill("Dosage en %", "");
+    expect(
+      screen.getByText("Corrigez la recette pour voir les mélanges.")
+    ).toBeTruthy();
+  });
+
+  it("fills the recipe with the chosen mix, and takes nothing", async () => {
+    await open(done(B), A, B);
+    await mixTexts();
+    click(/^Choisir ce mélange/);
+
+    expect(values("Nom de l'arome")).toEqual(["Ananas", "Banane"]);
+    expect(values("Dosage en %")).toEqual(["6", "7"]);
+    expect(values("Quantite de nicotine requise")).toEqual(["3"]);
+    expect(rowTexts()[1]).toMatch(/^Ananas4,0\smL/);
+    expect(rowTexts()[2]).toMatch(/^Banane4,7\smL/);
+    expect(
+      screen.getByText("La recette est remplie avec Ananas + Banane.")
+    ).toBeTruthy();
+    expect(changes()).toEqual([]);
+  });
+
+  it("notes that a bottle was proposed, unless it was changed", async () => {
+    await open(done(B), A, B);
+    await mixTexts();
+    click(/^Choisir ce mélange/);
+    click(CONFIRM);
+    await screen.findByText(/^Bouteille de .* enregistrée/);
+
+    fireEvent.change(screen.getAllByLabelText("Dosage en %")[0], {
+      target: { value: "8" },
+    });
+    click(CONFIRM);
+    await waitFor(() => expect(server.bottles).toHaveLength(2));
+    // The most recent first.
+    expect(server.bottles.map((one) => one.is_proposed)).toEqual([false, true]);
+
+    openTab("Mes arômes");
+    expect(await screen.findAllByText("Mélange proposé par l'IA")).toHaveLength(1);
+  });
+
+  it("names the flavors that are left out", async () => {
+    server.tastes = [{ name: "Banane", brand: "", tastes: "" }];
+    await open({ status: "none" }, A, B);
+    expect(
+      screen.getByText(/^Saveurs inconnues, donc hors des mélanges : Banane\./)
+    ).toBeTruthy();
+  });
+
+  it("does not bring back an old failure", async () => {
+    await open({ status: "failed", error: "Vieille erreur." }, A, B);
+    await waitFor(() => expect(server.requests).toContain("GET /api/mixes"));
+    await act(async () => {});
+    expect(screen.queryByText("Vieille erreur.")).toBeNull();
+  });
+
+  it("asks for the flavor that was picked, or for a draw", async () => {
+    await open({ status: "none" }, A, B);
+    const select = screen.getByLabelText<HTMLSelectElement>(/^Premier arôme/);
+    fireEvent.change(select, { target: { value: select.options[1].value } });
+    click(ASK);
+    await screen.findByText(/^L'IA cherche/);
+    expect(server.asked).toEqual({ name: "Banane", brand: "" });
+
+    // Only one search at a time.
+    click("Tirer au sort");
+    expect(changes()).toEqual(["POST /api/mixes"]);
+
+    cleanup();
+    await open({ status: "none" }, A, B);
+    click("Tirer au sort");
+    await screen.findByText(/^L'IA cherche/);
+    expect(server.asked).toBeNull();
+  });
+
+  describe("while the AI works", () => {
+    const POLL = 3000;
+    const poll = () => act(() => vi.advanceTimersByTimeAsync(POLL));
+
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ["setInterval", "clearInterval"],
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const expectRecipeToWork = (volume: string, flavor: RegExp) => {
+      fill("Volume total", volume);
+      expect(rowTexts()[1]).toMatch(flavor);
+    };
+
+    it("says so, then shows the error, and the recipe works", async () => {
+      await open({ status: "none" }, A, B);
+      click(ASK);
+      await screen.findByText(/^L'IA cherche/);
+      expectRecipeToWork("50", /^Arome 17,0\smL/);
+
+      server.search = { status: "mixing" };
+      await poll();
+      await screen.findByText(/^L'IA prépare/);
+
+      server.search = { status: "failed", error: "L'IA ne répond pas." };
+      await poll();
+      expect(await screen.findByText("L'IA ne répond pas.")).toBeTruthy();
+      expect(screen.queryByText(/^L'IA (cherche|prépare)/)).toBeNull();
+      expectRecipeToWork("40", /^Arome 15,6\smL/);
+    });
+
+    it("shows the mixes and the tastes once they are found", async () => {
+      await open({ status: "tasting" }, A, B);
+      await screen.findByText(/^L'IA cherche/);
+      server.tastes = [{ name: "Ananas", brand: "", tastes: "ananas mûr" }];
+      server.search = done(B);
+      await poll();
+      expect(await mixTexts()).toHaveLength(1);
+      openTab("Mes arômes");
+      expect(await screen.findByText("Saveurs : ananas mûr")).toBeTruthy();
+    });
+
+    it("does not hold back a change of the stock", async () => {
+      await open({ status: "tasting" }, A, B);
+      await screen.findByText(/^L'IA cherche/);
+      click(CONFIRM);
+      expect(
+        await screen.findByText(/^Bouteille de .* enregistrée/)
+      ).toBeTruthy();
+    });
+
+    it("says that a server that restarted lost the search", async () => {
+      await open({ status: "tasting" }, A, B);
+      await screen.findByText(/^L'IA cherche/);
+      server.search = { status: "none" };
+      await poll();
+      expect(await screen.findByText(/^La recherche s'est arrêtée/)).toBeTruthy();
+    });
+
+    it("gives up on a server that stays silent, not on a short cut", async () => {
+      await open({ status: "tasting" }, A, B);
+      await screen.findByText(/^L'IA cherche/);
+      server.isDown = true;
+      await poll();
+      await poll();
+      expect(screen.getByText(/^L'IA cherche/)).toBeTruthy();
+      await poll();
+      await poll();
+      await poll();
+      expect(await screen.findByText(/^Le serveur ne répond pas/)).toBeTruthy();
+    });
+
+    it("leads to the login when the session expires", async () => {
+      await open({ status: "tasting" }, A, B);
+      await screen.findByText(/^L'IA cherche/);
+      server.isConnected = false;
+      await poll();
+      expect(await screen.findByText("Me connecter")).toBeTruthy();
+      expect(screen.queryByText("Idées de mélanges")).toBeNull();
+    });
   });
 });

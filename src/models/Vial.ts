@@ -23,6 +23,15 @@ const vialFields = z.object({
     .min(0, { error: "Saisissez un nombre entre 0 et 100." })
     .max(100, { error: "Saisissez un nombre entre 0 et 100." })
     .default(DEFAULT_VG_PERCENTAGE),
+  /**
+   * For all the vials of the flavor. They stay as they are when it is missing,
+   * and will be searched again when it is blank.
+   */
+  tastes: z
+    .string()
+    .trim()
+    .max(300, { error: "300 caractères au plus." })
+    .optional(),
 });
 
 const isWithinSize = ({ size, remaining = 0 }: z.output<typeof vialFields>) =>
@@ -49,7 +58,7 @@ export type VialData = z.output<typeof vialSchema>;
 export type VialChange = z.output<typeof vialChangeSchema>;
 
 /** A container of flavor. Several can hold the same one. */
-export type Vial = VialData & { id: number };
+export type Vial = Omit<VialData, "tastes"> & { id: number };
 
 /** Vials with the same name and brand hold the same flavor. */
 export type Flavor = Pick<VialData, "name" | "brand">;
