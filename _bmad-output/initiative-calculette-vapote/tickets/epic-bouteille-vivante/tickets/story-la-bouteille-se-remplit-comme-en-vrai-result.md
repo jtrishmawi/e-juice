@@ -1,7 +1,7 @@
 ---
 title: "La bouteille se remplit comme en vrai"
 ticket: 1
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "876c3467d6ec562bdc5abe0719df42c7d367c66d"
@@ -28,7 +28,7 @@ baseline_revision: "876c3467d6ec562bdc5abe0719df42c7d367c66d"
 | E04-REQ-13 | `bottle/motion.ts` | « pours %i ingredients in 8 seconds… », « keeps the time of the pour… » | 8 s au plus, de 1 à 24 ingrédients, dès 5 images par seconde |
 | E04-REQ-14 | `bottle/motion.ts` | « slides to a new recipe… », « slides from what is already poured… » ; navigateur | Le liquide glisse, sans filet |
 | E04-REQ-15 | `bottle/motion.ts` | « …then stops within 5 » ; images comptées dans le navigateur | Plus aucune image au repos |
-| E04-REQ-16 | `bottle/renderer.ts` | Environ 60 images par seconde sur l'ordinateur | NOT VERIFIED sur le Galaxy S25 Ultra |
+| E04-REQ-16 | `bottle/renderer.ts` | Environ 60 images par seconde sur l'ordinateur | Validé par Tarek sur son Galaxy S25 Ultra le 24/12/2026, sans mesure |
 | E04-REQ-17 | `bottle.tsx`, `bottle/still-bottle.tsx` | « does not move when the device asks for less motion » | Immobile et pleine ; réglage réel de l'appareil NOT VERIFIED |
 | E04-REQ-18 | `bottle/renderer.ts`, `bottle/still-bottle.tsx` | `renderer.test.ts` ; navigateur, contexte retiré au repos | Même bouteille, immobile |
 | E04-REQ-19 | `bottle/use-bottle-animation.ts` | « shows the recipe and an empty bottle until the animation is ready » | Liste affichée tout de suite |
@@ -42,7 +42,7 @@ baseline_revision: "876c3467d6ec562bdc5abe0719df42c7d367c66d"
 | E04-REQ-36 | `bottle/use-bottle-animation.ts` | « stays still when the animation takes more than 2 seconds » | Dessin de secours, même si l'effet arrive ensuite |
 | E04-REQ-37 | `bottle/geometry.ts`, `placeLabels` | « never puts a label over another… » ; navigateur, huit arômes à 375 px | Cadre agrandi, textes séparés |
 | INV-3 | `calculator.tsx` | Navigateur, serveur arrêté, 10 % puis 20 % | 13,3, 10,0 et 43,3 mL, bouteille à jour |
-| OKR-1 | Site déployé | Tarek | NOT VERIFIED : après la fusion |
+| OKR-1 | Site déployé | Tarek | Validé par Tarek sur son Galaxy S25 Ultra le 24/12/2026 |
 
 ## Choix faits
 
