@@ -39,6 +39,7 @@ Data flow:
    - `graduations.ts` places a level on the bottle's marks, one every 10 mL ("juste avant 10", "entre 60 et 70").
 4. `src/components/bottle.tsx` is a purely presentational bottle visualization, to the scale of the chosen bottle: a drawing hidden from screen readers, its marks, and the list of levels to stop at, each linked to its layer by a line. It is rendered by `calculator.tsx` with the current result, next to `recipe-card.tsx` (the pouring table and warnings). In `src/components/bottle/`:
    - `motion.ts` holds the movements without any drawing, so tests can play them: the first recipe is poured, later ones slide from what is shown. It is advanced by elapsed time and says when it rests, as nothing is drawn then.
+   - `gestures.ts` turns the finger, the mouse and the phone's motion sensor into an angle or a shake, which `motion.ts` plays. The thresholds are at its top. A phone held still, at any angle, brings the levels back. The sensor needs HTTPS: try it on the deployed site. Nothing may depend on a gesture.
    - `renderer.ts` and `shader.ts` draw a frame with plain WebGL 2 (no library). `use-bottle-animation.ts` ties them to the page: only while the bottle can be seen, and gives up for good when WebGL fails, stops, or takes more than 2 seconds.
    - `still-bottle.tsx` (SVG) replaces it then, and with reduced motion. The recipe never waits for the drawing.
    - `geometry.ts` holds the scale that the shader, the SVG, the marks and the lines (`use-label-layout.ts`) share: change them together.

@@ -196,6 +196,78 @@ describe("createMotion", () => {
     expect(tops(motion)).toEqual([0.12, 0.25, 0.88]);
   });
 
+  const DEGREE = Math.PI / 180;
+
+  it.each([30, -30])("leans by %i degrees with a level surface", (degrees) => {
+    const motion = pourAll();
+
+    motion.lean(degrees * DEGREE);
+    const frames = playToRest(motion);
+    // Held there, nothing moves any more.
+    expect(frames[frames.length - 1].seconds).toBeLessThan(5);
+    const { lean, slope, level } = motion.getFrame();
+    expect(lean).toBeCloseTo(degrees * DEGREE);
+    // Leaning right lowers the right side: the liquid goes up there.
+    expect(slope).toBeCloseTo(degrees > 0 ? 0.577 : -0.577, 2);
+    expect(level).toBeCloseTo(0.88);
+    for (const frame of frames) {
+      expect(Math.abs(frame.lean)).toBeLessThanOrEqual(30 * DEGREE + 1e-9);
+    }
+  });
+
+  it("stands up again when released, and sloshes for a while", () => {
+    const motion = pourAll();
+    motion.lean(30 * DEGREE);
+    playToRest(motion);
+
+    motion.lean(undefined);
+    const frames = playToRest(motion);
+    expect(Math.min(...frames.map(({ slope }) => slope))).toBeLessThan(-0.1);
+    expect(Math.max(...frames.map(({ waves }) => waves))).toBeGreaterThan(0.02);
+    const { seconds } = frames[frames.length - 1];
+    expect(seconds).toBeGreaterThan(1);
+    expect(seconds).toBeLessThan(5);
+    expect(motion.getFrame()).toMatchObject({ lean: 0, slope: 0, waves: 0 });
+    expect(tops(motion)).toEqual([0.12, 0.25, 0.88]);
+  });
+
+  it("levels the liquid with the phone, without leaning the bottle", () => {
+    const motion = pourAll();
+
+    motion.tilt(20 * DEGREE);
+    playToRest(motion);
+    expect(motion.getFrame().slope).toBeCloseTo(0.364, 2);
+    expect(motion.getFrame().lean).toBe(0);
+
+    // Still again: 2 of the 5 seconds went by to know it.
+    motion.tilt(0);
+    const frames = playToRest(motion);
+    expect(frames[frames.length - 1].seconds).toBeLessThan(3);
+    expect(motion.getFrame().slope).toBe(0);
+  });
+
+  it("adds the angles of the bottle and of the phone, up to 30 degrees", () => {
+    const motion = pourAll();
+    motion.lean(20 * DEGREE);
+    motion.tilt(20 * DEGREE);
+    playToRest(motion);
+    expect(motion.getFrame().slope).toBeCloseTo(0.577, 2);
+  });
+
+  it("stirs when shaken, then calms down within 5 seconds", () => {
+    const motion = pourAll();
+    const colors = motion.getFrame().layers.map(({ color }) => color);
+
+    motion.shake(1);
+    const frames = playToRest(motion);
+    expect(frames[0].bubbles).toBeGreaterThan(0.9);
+    expect(Math.max(...frames.map(({ slope }) => slope))).toBeGreaterThan(0.1);
+    for (const { layers } of frames) {
+      expect(layers.map(({ color }) => color)).toEqual(colors);
+    }
+    expect(frames[frames.length - 1].seconds).toBeLessThan(5);
+  });
+
   it("pours the first recipe, even when it comes late", () => {
     const motion = createMotion();
     motion.setLayers([]);

@@ -18,7 +18,7 @@ precision highp float;
 precision highp int;
 
 uniform vec2 resolution;
-uniform float time, level, waves, bubbles, cap, impact, dark;
+uniform float time, level, slope, waves, bubbles, cap, impact, dark;
 // The falling liquid: shown or not, seconds since it left, when it stops.
 uniform float streamOn, streamElapsed, streamDuration;
 uniform vec3 streamColor;
@@ -140,15 +140,18 @@ void main() {
         float z = zi - dz * (float(i) + .5 + .25 * (hash2(gl_FragCoord.xy) - .5));
         float yy = y + (z - ri) * TILT;
         float ro = length(vec2(x, z)), edge = ri - ro;
-        // Waves, the hollow and rings of the impact, and the raised edge.
-        float d = wave(vec2(x, z)) +
+        // Slope (an empty bottle has none), waves, hollow and rings of the
+        // impact, and the raised edge.
+        float d = slope * x * smoothstep(0., .1, level) + wave(vec2(x, z)) +
           impact * (.075 * exp(-ro * ro * 150.) - .045 * exp(-ro * ro * 28.) +
             .013 * sin(ro * 34. - time * 24.) * exp(-ro * 3.2)) +
           .045 * (exp(-edge * 22.) - 1.) * step(.02, level);
         float surface = level + d;
         if (i == 0) front = surface;
-        if (yy < surface && yy > .05) {
-          float q = yy - d * smoothstep(0., 1., yy / max(level, .05));
+        if (layerCount > 0 && yy < surface && yy > .05) {
+          // Stretched from the bottom to the surface, so that the layers stay
+          // in order however it moves.
+          float q = yy * level / max(surface, .05);
           vec3 c = liquid(q, vec2(x, z));
           if (impact > .01) {
             float depth = max(level - yy, 0.);
@@ -159,7 +162,7 @@ void main() {
           }
           if (wasOut && i > 0) {
             float g = wave(vec2(x + .03, z)) - wave(vec2(x - .03, z));
-            float sp = pow(clamp(1. - abs(x * .9 + .18 + g * 4.), 0., 1.), 7.);
+            float sp = pow(clamp(1. - abs(x * .9 + .18 + g * 4. + slope * .6), 0., 1.), 7.);
             col += T * (c * .55 + vec3(.16) + sp * .75);
             T *= .52;
           }

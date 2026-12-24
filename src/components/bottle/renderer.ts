@@ -52,6 +52,7 @@ const createDraw = (
     gl.uniform2f(locate("resolution"), width, height);
     set("time", frame.time);
     set("level", frame.level * BODY_HEIGHT);
+    set("slope", frame.slope);
     set("waves", frame.waves);
     set("bubbles", frame.bubbles);
     set("cap", frame.cap);

@@ -172,6 +172,81 @@ describe("Bottle", () => {
     expect(draw).not.toHaveBeenCalled();
   });
 
+  const lean = () =>
+    Number(
+      document
+        .querySelector<HTMLElement>("[data-body]")
+        ?.parentElement?.parentElement?.style.getPropertyValue("--lean")
+    );
+  const drag = () => {
+    const body = document.querySelector<HTMLElement>("[data-body]");
+    if (!body) throw new Error("No bottle");
+    body.setPointerCapture = () => {};
+    const init = {
+      pointerId: 1,
+      isPrimary: true,
+      buttons: 1,
+      bubbles: true,
+    };
+    act(() => {
+      body.dispatchEvent(new PointerEvent("pointerdown", init));
+      body.dispatchEvent(
+        new PointerEvent("pointermove", { ...init, clientX: 80 })
+      );
+    });
+  };
+  const movePhone = (x: number) =>
+    window.dispatchEvent(
+      Object.assign(new Event("devicemotion"), {
+        accelerationIncludingGravity: { x, y: 9.8, z: 0 },
+      })
+    );
+
+  it("leans with the finger, and stops if the drawing does", () => {
+    renderBottle();
+    makeReady();
+    wait(13000);
+
+    drag();
+    wait(3000);
+    expect(lean()).toBeCloseTo(0.4);
+    expect(lastFrame()?.slope).toBeGreaterThan(0.4);
+
+    act(() => renderer.onFail());
+    expect(lean()).toBe(0);
+    drag();
+    wait(1000);
+    expect(lean()).toBe(0);
+  });
+
+  it("draws again only when the phone really moves", () => {
+    renderBottle();
+    makeReady();
+    wait(13000);
+    vi.stubGlobal("screen", {});
+    movePhone(0);
+    draw.mockClear();
+
+    movePhone(0.2);
+    wait(1000);
+    expect(draw).not.toHaveBeenCalled();
+
+    movePhone(-3);
+    wait(1000);
+    expect(lastFrame()?.slope).toBeGreaterThan(0.1);
+  });
+
+  it("does not follow gestures when the device asks for less motion", () => {
+    isMotionReduced = true;
+    renderBottle();
+    drag();
+    movePhone(0);
+    movePhone(-3);
+    wait(1000);
+    expect(lean()).toBe(0);
+    expect(draw).not.toHaveBeenCalled();
+  });
+
   it("draws nothing once at rest, or while it is hidden", () => {
     const { rerender } = renderBottle();
     makeReady();

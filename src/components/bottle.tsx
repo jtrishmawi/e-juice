@@ -56,6 +56,7 @@ const identify = ({ kind }: PouringStep, index: number) => {
 
 export const Bottle = ({ steps, bottleSize, className }: BottleProps) => {
   const frame = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const glow = useRef<HTMLDivElement>(null);
   const isDark = useTheme().resolvedTheme === "dark";
@@ -75,6 +76,8 @@ export const Bottle = ({ steps, bottleSize, className }: BottleProps) => {
 
   const canMove = !isMotionReduced && drawn.length <= MAX_LAYERS;
   const status = useBottleAnimation({
+    frame,
+    body,
     canvas,
     glow,
     layers: drawn.map(({ id, color, bottom, top }) => ({
@@ -121,31 +124,54 @@ export const Bottle = ({ steps, bottleSize, className }: BottleProps) => {
             ...(isStill && { opacity: GLOW * (drawn.at(-1)?.top ?? 0) }),
           }}
         ></div>
-        {status !== "live" || isStill ? (
-          // Empty while the animation gets ready to fill it.
-          <StillBottle layers={isStill ? drawn : []} />
-        ) : null}
-        {!isStill && (
-          <canvas ref={canvas} className="absolute inset-0 size-full"></canvas>
-        )}
-        {graduations.map((graduation) => (
-          <div
-            key={graduation}
-            data-graduation={graduation}
-            className="absolute left-[20.5%] h-0.5 w-[9%] translate-y-1/2 bg-white shadow-[0_0_0_0.5px_#0009]"
-            style={{ bottom: `${toViewHeight(toLevel(graduation)) * 100}%` }}
-          >
-            {graduation % numberedEvery === 0 && (
-              <span className="absolute top-1/2 right-full -translate-y-1/2 pr-1.5 text-[13px] leading-none font-semibold tabular-nums">
-                {graduation}
-              </span>
-            )}
-          </div>
-        ))}
+        <div
+          ref={body}
+          data-body=""
+          className={cn(
+            "absolute inset-0 origin-[50%_88%]",
+            // Only a pleasure for the finger: nothing depends on it. The page
+            // still scrolls from there.
+            status === "live" &&
+              !isStill &&
+              "cursor-grab touch-pan-y touch-pinch-zoom select-none active:cursor-grabbing"
+          )}
+          style={{ transform: "rotate(calc(var(--lean, 0) * 1rad))" }}
+        >
+          {status !== "live" || isStill ? (
+            // Empty while the animation gets ready to fill it.
+            <StillBottle layers={isStill ? drawn : []} />
+          ) : null}
+          {!isStill && (
+            <canvas
+              ref={canvas}
+              className="absolute inset-0 size-full"
+            ></canvas>
+          )}
+          {graduations.map((graduation) => (
+            <div
+              key={graduation}
+              data-graduation={graduation}
+              className="absolute left-[20.5%] h-0.5 w-[9%] translate-y-1/2 bg-white shadow-[0_0_0_0.5px_#0009]"
+              style={{ bottom: `${toViewHeight(toLevel(graduation)) * 100}%` }}
+            >
+              {graduation % numberedEvery === 0 && (
+                <span className="absolute top-1/2 right-full -translate-y-1/2 pr-1.5 text-[13px] leading-none font-semibold tabular-nums">
+                  {graduation}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
+      {/* Hides the bottle behind the texts when it leans over them. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 left-[calc(51.2%-16px)] bg-[linear-gradient(to_right,transparent,#f1efeceb_40px)] dark:bg-[linear-gradient(to_right,transparent,#171513eb_40px)]"
+        style={{ opacity: "calc(var(--lean, 0) * 6)" }}
+      ></div>
       {layers.length > 0 && (
         <>
-          <div className="flex min-w-0 flex-col justify-between self-stretch pr-2.5 pl-7">
+          <div className="relative flex min-w-0 flex-col justify-between self-stretch pr-2.5 pl-7">
             <h2 className="pt-4 pb-3 font-bold">Où s&apos;arrêter</h2>
             {/*
               From the bottom up, like the bottle, but read in pouring order.
@@ -173,6 +199,11 @@ export const Bottle = ({ steps, bottleSize, className }: BottleProps) => {
           <svg
             aria-hidden="true"
             className="pointer-events-none absolute bottom-0 left-0 size-px overflow-visible"
+            // They point at the bottle only when it is upright.
+            style={{
+              opacity:
+                "calc(1 - max(var(--lean, 0), -1 * var(--lean, 0)) * 6)",
+            }}
           >
             {layout?.lines.map(({ startX, level, endX, label }, index) => (
               <g key={index} data-line={layers[index].name}>
@@ -194,7 +225,7 @@ export const Bottle = ({ steps, bottleSize, className }: BottleProps) => {
         </>
       )}
       {!steps && (
-        <p className="self-center px-4 text-center font-bold">Pas de recette</p>
+        <p className="relative self-center px-4 text-center font-bold">Pas de recette</p>
       )}
     </div>
   );

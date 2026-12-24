@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useRef, useState } from "react";
+import { listenToGestures } from "./gestures";
 import { createMotion, LiquidLayer } from "./motion";
 import { Renderer, startRenderer } from "./renderer";
 
@@ -9,6 +10,10 @@ const MAX_WAIT = 2000;
 export const GLOW = 0.55;
 
 type BottleAnimation = {
+  /** Gets the angle of the bottle, in radians, as the `--lean` property. */
+  frame: RefObject<HTMLElement | null>;
+  /** What the finger leans. */
+  body: RefObject<HTMLElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
   /** The light of the liquid behind the bottle. */
   glow: RefObject<HTMLElement | null>;
@@ -22,6 +27,8 @@ type BottleAnimation = {
  * "failed" lasts until the page is opened again.
  */
 export const useBottleAnimation = ({
+  frame: frameRef,
+  body,
   canvas,
   glow,
   layers,
@@ -42,7 +49,9 @@ export const useBottleAnimation = ({
 
   useEffect(() => {
     const target = canvas.current;
-    if (!isEnabled || !target) return;
+    const outer = frameRef.current;
+    const inner = body.current;
+    if (!isEnabled || !target || !outer || !inner) return;
 
     const motion = createMotion();
     let renderer: Renderer | undefined;
@@ -50,7 +59,11 @@ export const useBottleAnimation = ({
     let last = 0;
     // Told by the observer as soon as it starts.
     let isOnScreen = false;
+    let lean = 0;
+    let stopListening = () => {};
 
+    const isVisible = () =>
+      isOnScreen && document.visibilityState !== "hidden";
     const tick = (now: number) => {
       motion.advance((now - last) / 1000);
       last = now;
@@ -58,6 +71,10 @@ export const useBottleAnimation = ({
       renderer?.draw(frame, latest.current.isDark);
       if (glow.current) {
         glow.current.style.opacity = String(GLOW * frame.level);
+      }
+      if (frame.lean !== lean) {
+        lean = frame.lean;
+        outer.style.setProperty("--lean", String(lean));
       }
       request = motion.isResting() ? 0 : requestAnimationFrame(tick);
     };
@@ -67,10 +84,13 @@ export const useBottleAnimation = ({
     };
     /** Draws at least once. */
     const resume = () => {
-      if (!renderer || request) return;
-      if (!isOnScreen || document.visibilityState === "hidden") return;
+      if (!renderer || request || !isVisible()) return;
       last = performance.now();
       request = requestAnimationFrame(tick);
+    };
+    /** The phone sends its position all the time, even without moving. */
+    const resumeIfMoved = () => {
+      if (!motion.isResting()) resume();
     };
     const onVisibilityChange = () =>
       document.visibilityState === "hidden" ? suspend() : resume();
@@ -87,6 +107,8 @@ export const useBottleAnimation = ({
       clearTimeout(deadline);
       cancelRenderer();
       suspend();
+      stopListening();
+      outer.style.removeProperty("--lean");
       renderer = undefined;
       update.current = undefined;
       screenObserver.disconnect();
@@ -117,6 +139,22 @@ export const useBottleAnimation = ({
         screenObserver.observe(target);
         sizeObserver.observe(target);
         document.addEventListener("visibilitychange", onVisibilityChange);
+        stopListening = listenToGestures(inner, {
+          onLean: (angle) => {
+            motion.lean(angle);
+            resumeIfMoved();
+          },
+          onTilt: (angle) => {
+            motion.tilt(angle);
+            resumeIfMoved();
+          },
+          onShake: (direction) => {
+            // Nothing to see of it, even later.
+            if (!isVisible()) return;
+            motion.shake(direction);
+            resumeIfMoved();
+          },
+        });
         setStatus("live");
       },
       onFail: fail,
@@ -126,7 +164,7 @@ export const useBottleAnimation = ({
       stop();
       setStatus((current) => (current === "failed" ? current : "waiting"));
     };
-  }, [canvas, glow, isEnabled]);
+  }, [frameRef, body, canvas, glow, isEnabled]);
 
   return status;
 };

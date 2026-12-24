@@ -1,4 +1,5 @@
 import { BODY_HEIGHT } from "./geometry";
+import { MAX_LEAN } from "./gestures";
 
 export interface LiquidLayer {
   /** Tells the same ingredient from one recipe to the next, in pouring order. */
@@ -21,6 +22,10 @@ export interface Frame {
   bubbles: number;
   /** How much the falling liquid digs the surface, from 0 to 1. */
   impact: number;
+  /** Angle of the bottle on the screen, in radians to the right. */
+  lean: number;
+  /** Of the surface, in the bottle: how much it goes up to the right. */
+  slope: number;
   /** The falling liquid, in seconds since it left and since it must stop. */
   stream?: { color: string; elapsed: number; duration: number };
 }
@@ -34,6 +39,12 @@ const SLIDE = 1.1;
 const MAX_STEP = 1 / 30;
 /** Longest time caught up after a slow frame. */
 const MAX_CATCH_UP = 0.25;
+
+/** A bit more than the surface needs at 30 degrees, for the sloshing. */
+const MAX_SLOPE = 0.62;
+
+const clamp = (value: number, limit: number) =>
+  Math.min(limit, Math.max(-limit, value));
 
 /** Seconds to fall to a level, as the shader draws it. */
 const getFallTime = (level: number) =>
@@ -77,6 +88,16 @@ export const createMotion = () => {
   let waves = 0;
   let bubbles = 0;
   let impact = 0;
+  /** Where the finger holds the bottle. */
+  let held: number | undefined;
+  /** Angle of the phone, 0 when it is still. */
+  let tilt = 0;
+  /** The phone is still again: the liquid comes back without sloshing. */
+  let isCalming = false;
+  let lean = 0;
+  let leanSpeed = 0;
+  let slope = 0;
+  let slopeSpeed = 0;
   let hasPoured = false;
   let pouring:
     | {
@@ -161,9 +182,51 @@ export const createMotion = () => {
     }
   };
 
+  /** Horizontal for the ground, as seen in the bottle. */
+  const getWantedSlope = () => Math.tan(clamp(lean + tilt, MAX_LEAN));
+
+  const swing = (dt: number) => {
+    const speed = leanSpeed;
+    leanSpeed +=
+      (((held ?? 0) - lean) * 190 - speed * (held === undefined ? 13 : 22)) *
+      dt;
+    lean += leanSpeed * dt;
+    if (Math.abs(lean) > MAX_LEAN) {
+      lean = clamp(lean, MAX_LEAN);
+      leanSpeed = 0;
+    }
+
+    // The liquid is a pendulum that looks for the horizontal, and that the
+    // bottle takes along.
+    const push = (leanSpeed - speed) * 0.05;
+    slopeSpeed +=
+      ((getWantedSlope() - slope) * 95 - slopeSpeed * (isCalming ? 14 : 2.6)) *
+        dt -
+      push;
+    slope = clamp(slope + slopeSpeed * dt, MAX_SLOPE);
+    waves = Math.max(waves, Math.min(0.05, Math.abs(slopeSpeed) * 0.012));
+    bubbles = Math.max(bubbles, Math.min(0.6, Math.abs(slopeSpeed) * 0.07));
+
+    // Too small to be seen.
+    const isSettled =
+      Math.abs((held ?? 0) - lean) < 0.001 &&
+      Math.abs(leanSpeed) < 0.01 &&
+      Math.abs(getWantedSlope() - slope) < 0.003 &&
+      Math.abs(slopeSpeed) < 0.03;
+    if (isSettled) {
+      lean = held ?? 0;
+      slope = getWantedSlope();
+      leanSpeed = slopeSpeed = 0;
+    }
+  };
+
   const isResting = () =>
     !pouring &&
     !slide &&
+    lean === (held ?? 0) &&
+    slope === getWantedSlope() &&
+    leanSpeed === 0 &&
+    slopeSpeed === 0 &&
     cap === 0 &&
     waves === 0 &&
     bubbles === 0 &&
@@ -179,6 +242,7 @@ export const createMotion = () => {
     if (!pouring || pouring.streamed < 0.2) impact *= Math.exp(-dt * 7);
     waves *= Math.exp(-dt * 1.5);
     bubbles *= Math.exp(-dt * 0.75);
+    swing(dt);
     if (
       !pouring &&
       !slide &&
@@ -198,6 +262,24 @@ export const createMotion = () => {
       target = layers;
       if (hasPoured) startSlide();
       else startPour();
+    },
+    /** Leans the bottle, in radians to the right, or lets it go. */
+    lean: (angle: number | undefined) => {
+      held = angle;
+      isCalming = false;
+    },
+    /** Leans the phone, in radians to the right: 0 once it is still. */
+    tilt: (angle: number) => {
+      if (angle === tilt) return;
+      tilt = angle;
+      isCalming = angle === 0;
+    },
+    /** Stirs the liquid, towards the right (1) or the left (-1). */
+    shake: (direction: number) => {
+      slopeSpeed = direction * 3;
+      waves = Math.max(waves, 0.05);
+      bubbles = 1;
+      isCalming = false;
     },
     /** In seconds since the last call. */
     advance: (elapsed: number) => {
@@ -224,6 +306,8 @@ export const createMotion = () => {
         waves,
         bubbles,
         impact,
+        lean,
+        slope,
         stream:
           pouring && current && pouring.elapsed > CAP_OFF
             ? {
