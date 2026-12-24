@@ -1,0 +1,29 @@
+[[entry]]
+id = 1
+type = "story"
+title = "L'IA propose des mélanges avec mes flacons"
+description = "Tarek choisit ou tire au sort un premier arôme, l'IA propose des mélanges qui vont avec, et le mélange choisi remplit la recette."
+verify = "Sur le site déployé, un premier arôme donne des mélanges expliqués et dosés, et l'un d'eux remplit la recette."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18", "E03-REQ-19", "E03-REQ-20"]
+okrs = ["OKR-2"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-melanges-et-recettes/epic-melanges-et-recettes.md"]
+after = ["2.2"]
+hitl = true
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Je garde ce que j'aime, les ratés ne reviennent plus"
+description = "Tarek note ses bouteilles et ses arômes, retrouve et refait celles qu'il aime, et les propositions tiennent compte de ses avis."
+verify = "Une bouteille notée « ratée » sur le téléphone n'est plus proposée sur l'ordinateur, et une bouteille aimée s'y refait."
+covers = ["E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-28", "E03-REQ-29", "E03-REQ-30"]
+okrs = ["OKR-2", "OKR-3"]
+invariants = ["INV-3", "INV-5"]
+context = ["_bmad-output/initiative-calculette-vapote/tickets/epic-melanges-et-recettes/epic-melanges-et-recettes.md"]
+after = [1]
+hitl = false
+risk = "low"
+refine = true

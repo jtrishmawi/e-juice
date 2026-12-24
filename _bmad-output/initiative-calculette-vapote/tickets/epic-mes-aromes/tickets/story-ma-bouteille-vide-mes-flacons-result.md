@@ -1,7 +1,7 @@
 ---
 title: "Ma bouteille vide mes flacons"
 ticket: 2
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "459ef4e1d29a3889a293c2ddb8b599e16dcde913"
