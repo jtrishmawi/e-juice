@@ -8,7 +8,7 @@ invariants: [INV-3]
 sources: ["_bmad-output/initiative-calculette-vapote/prd-calculette-vapote/prd-calculette-vapote.md"]
 companions: ["_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
 after: []
-refined: false
+refined: true
 risk: low
 ---
 
@@ -109,9 +109,10 @@ La bouteille animée tourne sur le téléphone de Tarek, et les repères restent
 - Decision: 2026-12-24, sans l'effet, la bouteille garde au moins le même style.
 - Decision: 2026-12-24, le téléphone de référence est un Galaxy S25 Ultra.
 - Decision: 2026-12-24, Tarek valide la maquette, avec le liquide qui coule refait à sa demande.
-- Assumption: l'effet reprend le dessin WebGL 2 de la maquette, sans TypeGPU. Son mode de secours WebGL 2 est encore expérimental, et la maquette n'en a pas besoin. Cela répond à la question OQ-3 du PRD.
-- Assumption: « même style » veut dire que la bouteille de secours reprend le verre, le bouchon et les couleurs de la maquette, sans mouvement.
-- Assumption: la bouteille se verse à l'ouverture de la page. Ensuite, un changement de recette déplace le liquide, pour ne pas rejouer 7 secondes à chaque chiffre tapé.
-- Assumption: chaque ligne de la liste montre aussi son volume en mL, comme dans la maquette.
-- Assumption: une recette impossible vide la bouteille, comme aujourd'hui, et une bouteille trop petite se remplit jusqu'à sa taille.
-- Assumption: les seuils sont une proposition de Sofia, à régler lors de l'essai sur le téléphone : niveau à 2 % près, fondu de 4 %, versement de 8 secondes, calme après 5 secondes, 30 images par seconde, 3° pour une main qui tremble, 30° d'inclinaison et 15 m/s² pour une secousse.
+- Decision: 2026-12-24, Tarek valide les deux stories et les choix qui suivent.
+- Decision: 2026-12-24, l'effet reprend le dessin WebGL 2 de la maquette, sans TypeGPU. Son mode de secours WebGL 2 est encore expérimental, et la maquette n'en a pas besoin. Cela répond à la question OQ-3 du PRD.
+- Decision: 2026-12-24, « même style » veut dire que la bouteille de secours reprend le verre, le bouchon et les couleurs de la maquette, sans mouvement.
+- Decision: 2026-12-24, la bouteille se verse à l'ouverture de la page. Ensuite, un changement de recette déplace le liquide, pour ne pas rejouer 7 secondes à chaque chiffre tapé.
+- Decision: 2026-12-24, chaque ligne de la liste montre aussi son volume en mL, comme dans la maquette.
+- Decision: 2026-12-24, une recette impossible vide la bouteille, comme aujourd'hui, et une bouteille trop petite se remplit jusqu'à sa taille.
+- Decision: 2026-12-24, les seuils proposés par Sofia servent de départ, à régler lors de l'essai sur le téléphone : niveau à 2 % près, fondu de 4 %, versement de 8 secondes, calme après 5 secondes, 30 images par seconde, 3° pour une main qui tremble, 30° d'inclinaison et 15 m/s² pour une secousse.

@@ -8,7 +8,7 @@ okrs: [OKR-1]
 invariants: [INV-3]
 context: ["_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/epic-bouteille-vivante.md", "_bmad-output/initiative-calculette-vapote/tickets/epic-bouteille-vivante/maquette-bouteille.html"]
 after: ["1.2"]
-refined: false
+refined: true
 hitl: true
 risk: medium
 ---
