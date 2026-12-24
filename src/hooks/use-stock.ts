@@ -1,5 +1,6 @@
 import { Bottle } from "@/models/Bottle";
-import { FlavorTastes } from "@/models/Mix";
+import { FlavorTastes, KeptMix } from "@/models/Mix";
+import { FlavorRating } from "@/models/Rating";
 import { Vial } from "@/models/Vial";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -9,6 +10,8 @@ type StockData = {
   vials: Vial[];
   bottles: Bottle[];
   tastes: FlavorTastes[];
+  ratings: FlavorRating[];
+  keptMixes: KeptMix[];
 };
 
 type Answer<Content = StockData> = {
@@ -43,11 +46,19 @@ type StockState = {
   status: "loading" | "ready" | "disconnected" | "unreachable";
 } & Partial<StockData>;
 
-const getReadyState = ({ vials, bottles, tastes }: Answer): StockState => ({
+const getReadyState = ({
+  vials,
+  bottles,
+  tastes,
+  ratings,
+  keptMixes,
+}: Answer): StockState => ({
   status: "ready",
   vials,
   bottles,
   tastes,
+  ratings,
+  keptMixes,
 });
 
 const expire = (current: StockState): StockState => ({

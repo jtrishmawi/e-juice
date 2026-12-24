@@ -383,6 +383,7 @@ describe("bottles", () => {
         volume: 66.66666666666667,
         nicotine: 3,
         is_proposed: false,
+        rating: null,
         ingredients: [
           {
             kind: "flavor",
@@ -565,14 +566,18 @@ describe("bottles", () => {
     server
       .stop()
       .exec(
-        "DROP TABLE tastes; ALTER TABLE bottles DROP COLUMN is_proposed; PRAGMA user_version = 2"
+        `DROP TABLE kept_mixes; DROP TABLE flavor_ratings; DROP TABLE tastes;
+         ALTER TABLE bottles DROP COLUMN verdict;
+         ALTER TABLE bottles DROP COLUMN comment;
+         ALTER TABLE bottles DROP COLUMN is_proposed;
+         PRAGMA user_version = 2`
       );
     server.stop().close();
     server = await start();
 
     expect(await remainingWith(cookie)).toEqual([20.67]);
     expect(await bottlesWith(cookie)).toMatchObject([
-      { key: KEY, is_proposed: false },
+      { key: KEY, is_proposed: false, rating: null },
     ]);
   });
 
@@ -583,7 +588,7 @@ describe("bottles", () => {
     server
       .stop()
       .exec(
-        "DROP TABLE tastes; DROP TABLE withdrawals; DROP TABLE ingredients; DROP TABLE bottles; PRAGMA user_version = 1"
+        "DROP TABLE kept_mixes; DROP TABLE flavor_ratings; DROP TABLE tastes; DROP TABLE withdrawals; DROP TABLE ingredients; DROP TABLE bottles; PRAGMA user_version = 1"
       );
     server.stop().close();
     server = await start();

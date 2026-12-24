@@ -17,6 +17,9 @@ const start = async () => {
     vials: await import("@/app/api/vials/route"),
     vial: await import("@/app/api/vials/[id]/route"),
     mixes: await import("@/app/api/mixes/route"),
+    bottles: await import("@/app/api/bottles/route"),
+    bottleRating: await import("@/app/api/bottles/[id]/rating/route"),
+    flavorRating: await import("@/app/api/flavors/rating/route"),
     database: (await import("./database")).getDatabase,
   };
 };
@@ -410,6 +413,121 @@ describe("mixes", () => {
     expect(await finish()).toMatchObject({
       status: "done",
       first: { name: "B" },
+    });
+  });
+
+  const rateFlavor = (name: string, rating: unknown) =>
+    server.flavorRating.PUT(
+      request("PUT", { flavor: { name, brand: "" }, rating })
+    );
+
+  const makeRatedBottle = async (rating: unknown, ...names: string[]) => {
+    const response = await server.bottles.POST(
+      request("POST", {
+        key: "4b1c7a52-0d5e-4f0c-9a34-5f1d2c3b4a59",
+        proposed_volume: 50,
+        volume: 50,
+        nicotine: 0,
+        ingredients: names.map((name) => ({
+          kind: "flavor",
+          name,
+          brand: "",
+          volume: 3,
+          is_from_stock: true,
+        })),
+      })
+    );
+    const { bottles } = (await response.json()) as { bottles: { id: number }[] };
+    await server.bottleRating.PUT(request("PUT", { rating }), {
+      params: Promise.resolve({ id: String(bottles[0].id) }),
+    });
+  };
+
+  const namesOf = (search: MixSearch) =>
+    search.status === "done"
+      ? search.mixes.map(({ flavors }) =>
+          flavors.map(({ name }) => name).join("")
+        )
+      : search;
+
+  it("never proposes the flavors of a failed bottle again", async () => {
+    await add("A", "B", "C");
+    await makeRatedBottle({ verdict: "failed" }, "B", "A");
+    keyof.answer = answerWith(({ A, B, C }) => [
+      [[A, 80], [B, 20]],
+      [[A, 40], [B, 30], [C, 30]],
+    ]);
+    await ask("A");
+    expect(namesOf(await finish())).toEqual(["ABC"]);
+  });
+
+  it("recognizes a failed mix whose flavor was renamed", async () => {
+    await add("Fraise", "B", "C");
+    await makeRatedBottle({ verdict: "failed" }, "Fraise", "B");
+    const [{ id, ...fraise }] = (await readStock()).vials;
+    await server.vial.PUT(
+      request("PUT", { ...fraise, name: "A", brand: "Kung Fruits" }),
+      { params: Promise.resolve({ id: String(id) }) }
+    );
+    keyof.answer = answerWith(({ A, B, C }) => [
+      [[A, 50], [B, 50]],
+      [[A, 50], [C, 50]],
+    ]);
+    await server.mixes.POST(
+      request("POST", { flavor: { name: "A", brand: "Kung Fruits" } })
+    );
+    expect(namesOf(await finish())).toEqual(["AC"]);
+  });
+
+  it("never proposes a failed flavor, even rated during the search", async () => {
+    await add("A", "B", "C", "D");
+    await rateFlavor("C", { verdict: "failed" });
+    keyof.answer = answerWith(({ A, B, D }) => [
+      [[A, 50], [D, 50]],
+      [[A, 50], [B, 50]],
+    ]);
+    await ask("A");
+    // The tastes come first: this one is already on its way to the AI.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await readSearch()).status).toBe("mixing");
+    await rateFlavor("D", { verdict: "failed" });
+    expect(namesOf(await finish())).toEqual(["AB"]);
+    for (const input of keyof.inputs) {
+      expect(Object.keys(idsOf(input))).not.toContain("C");
+    }
+
+    await ask("C");
+    expect(await finish()).toEqual({
+      status: "failed",
+      error: expect.stringMatching(/^C est noté raté/),
+    });
+  });
+
+  it("tells the AI what was liked and what was not", async () => {
+    await add("A", "B");
+    await ask("A");
+    await finish();
+    expect(keyof.inputs.at(-1)).not.toMatch(/avis/);
+
+    await makeRatedBottle({ verdict: "failed", comment: "trop sucré" }, "A");
+    await rateFlavor("B", { verdict: "liked", comment: "bien frais" });
+    await ask("A");
+    await finish();
+    const line = keyof.inputs
+      .at(-1)!
+      .split("\n")
+      .find((one) => one.startsWith('{"aromes"'))!;
+    expect(JSON.parse(line)).toEqual({
+      aromes: [
+        { nom: "B", marque: "", avis: "aimé", commentaire: "bien frais" },
+      ],
+      bouteilles: [
+        {
+          aromes: [{ nom: "A", marque: "", dosage: "6 %" }],
+          avis: "raté",
+          commentaire: "trop sucré",
+        },
+      ],
     });
   });
 

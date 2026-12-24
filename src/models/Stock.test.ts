@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkStock, listFlavors, withdraw } from "./Stock";
+import { checkStock, listBottleLines, listFlavors, withdraw } from "./Stock";
 import { Vial } from "./Vial";
 
 let nextId = 1;
@@ -52,6 +52,37 @@ describe("listFlavors", () => {
     expect(listFlavors([recent, old])).toEqual([
       expect.objectContaining({ available: 0, vial: recent }),
     ]);
+  });
+});
+
+describe("listBottleLines", () => {
+  const ingredient = { kind: "flavor" as const, finished_vials: 0 };
+  const bottle = {
+    id: 1,
+    key: "",
+    confirmed_at: 0,
+    proposed_volume: 50,
+    volume: 50,
+    nicotine: 3,
+    is_proposed: false,
+    rating: null,
+    ingredients: [
+      { ...ingredient, ...CITRON, volume: 3 },
+      { ...ingredient, name: "Frèze", brand: "", volume: 3.5, renamed: FRAISE },
+      { kind: "base" as const, name: "Base", brand: "", volume: 43.5, finished_vials: 0 },
+    ],
+  };
+
+  it("uses the name and the VG the flavor has now", () => {
+    expect(listBottleLines(bottle, [vial({ vg_percentage: 30 })])).toEqual([
+      { name: "Citron", dosage: 6, vg_percentage: 50, stock: null },
+      { name: "Fraise", dosage: 7, vg_percentage: 30, stock: FRAISE },
+    ]);
+  });
+
+  it("knows that a proposed flavor came from the list", () => {
+    const [citron] = listBottleLines({ ...bottle, is_proposed: true }, []);
+    expect(citron.stock).toEqual(CITRON);
   });
 });
 

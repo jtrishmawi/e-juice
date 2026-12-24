@@ -14,11 +14,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { RatingField } from "@/components/rating-field";
 import { VialForm } from "@/components/vial-form";
 import { Stock } from "@/hooks/use-stock";
 import { formatNumber } from "@/lib/utils";
 import { Bottle } from "@/models/Bottle";
+import { Rating } from "@/models/Rating";
 import {
+  Flavor,
   getFlavorKey,
   getFlavorName,
   sortVials,
@@ -49,9 +52,24 @@ type Removal = {
   titleId: string;
 };
 
-export const Vials = ({ stock }: { stock: Stock }) => {
-  const { status, vials, bottles, tastes, retry, connect, disconnect, change } =
-    stock;
+type VialsProps = {
+  stock: Stock;
+  /** Fills the recipe with the bottle. */
+  onRedo: (bottle: Bottle) => void;
+};
+
+export const Vials = ({ stock, onRedo }: VialsProps) => {
+  const {
+    status,
+    vials,
+    bottles,
+    tastes,
+    ratings,
+    retry,
+    connect,
+    disconnect,
+    change,
+  } = stock;
   /** The id of the vial in the form, or a new one. */
   const [editing, setEditing] = useState<number | "new">();
   /** Read out by screen readers. */
@@ -62,7 +80,11 @@ export const Vials = ({ stock }: { stock: Stock }) => {
   const [isRemovalOpen, setIsRemovalOpen] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [removalError, setRemovalError] = useState("");
-  const [focused, setFocused] = useState<{ id: string }>();
+  const [focused, setFocused] = useState<{
+    id: string;
+    /** Leaves alone who went on elsewhere. */
+    isOnlyIfLost?: boolean;
+  }>();
   /** Same as `editing`, for what goes on after an answer. */
   const openedForm = useRef<number | "new">(undefined);
   const isBusy = useRef(false);
@@ -82,7 +104,9 @@ export const Vials = ({ stock }: { stock: Stock }) => {
   /** Once rendered: what had the focus is often gone after a change. */
   const focus = (id: string) => setFocused({ id });
   useEffect(() => {
-    if (focused) document.getElementById(focused.id)?.focus();
+    if (!focused) return;
+    if (focused.isOnlyIfLost && document.activeElement !== document.body) return;
+    document.getElementById(focused.id)?.focus();
   }, [focused]);
 
   /** The list is still there, behind the login form. */
@@ -169,6 +193,17 @@ export const Vials = ({ stock }: { stock: Stock }) => {
       if (vial.remaining === 0) focus(vialTitle(getNewest(result.vials).id));
     });
 
+  /** Returns the error to the form of the rating, which keeps what was typed. */
+  const saveRating = async (
+    path: string,
+    body: { rating: Rating | null; flavor?: Flavor }
+  ) => {
+    setMessage("");
+    const result = await change(path, "PUT", body);
+    if ("error" in result) return result.error;
+    setMessage(body.rating ? "Avis enregistré." : "Avis retiré.");
+  };
+
   const askToRemove = (target: Removal) => {
     setMessage("");
     setFailure(undefined);
@@ -249,6 +284,20 @@ export const Vials = ({ stock }: { stock: Stock }) => {
             ? `Saveurs : ${known}`
             : "Saveurs inconnues : modifiez l'arôme pour les écrire"}
       </p>
+    );
+  };
+
+  const ratingOf = (vial: Vial) => {
+    const { name, brand } = vial;
+    const key = getFlavorKey(vial);
+    return (
+      <RatingField
+        rating={ratings?.find((one) => getFlavorKey(one) === key)}
+        name={getFlavorName(vial)}
+        onSave={(rating) =>
+          saveRating("/api/flavors/rating", { flavor: { name, brand }, rating })
+        }
+      />
     );
   };
 
@@ -401,7 +450,8 @@ export const Vials = ({ stock }: { stock: Stock }) => {
                             {`Dosage : ${formatNumber(vial.dosage)} %`}
                           </p>
                           {tastesOf(vial)}
-                          <div className="flex flex-wrap gap-2 pt-1">
+                          {ratingOf(vial)}
+                          <div className="flex flex-wrap gap-2">
                             {actions(vial, getVialName(vial))}
                             <Button
                               id={deleteButton(vial.id)}
@@ -441,6 +491,7 @@ export const Vials = ({ stock }: { stock: Stock }) => {
                         <div className="space-y-2">
                           {heading(vial)}
                           {tastesOf(vial)}
+                          {ratingOf(vial)}
                           <div className="flex flex-wrap gap-2">
                             {actions(vial, getFlavorName(vial))}
                           </div>
@@ -459,6 +510,13 @@ export const Vials = ({ stock }: { stock: Stock }) => {
             titleId={bottlesTitle}
             getCancelButtonId={cancelButton}
             onCancel={askToCancel}
+            onRedo={onRedo}
+            onRate={(bottle, rating) =>
+              saveRating(`/api/bottles/${bottle.id}/rating`, { rating })
+            }
+            onHidden={() =>
+              setFocused({ id: bottlesTitle, isOnlyIfLost: true })
+            }
           />
         </div>
       )}

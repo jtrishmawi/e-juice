@@ -77,12 +77,19 @@ Tarek prépare un mélange proposé, et un mélange raté n'est plus proposé.
 - **E03-REQ-29 — Goûts:** QUAND Tarek demande des mélanges, l'appli doit transmettre à l'IA ses avis et ses commentaires.
 - **E03-REQ-30 (OKR-2, OKR-3) — Bilan:** L'appli doit afficher le nombre de mélanges proposés aimés, le nombre de mélanges proposés ratés, et le nombre de flacons finis par des mélanges proposés qui ne sont pas ratés.
 
+**À essayer**
+
+- **E03-REQ-31 — Garder un mélange:** QUAND Tarek garde un mélange proposé, ou tous les mélanges affichés d'un coup, l'appli doit les enregistrer sur le serveur dans sa liste « À essayer », une seule fois chacun.
+- **E03-REQ-32 — Liste à essayer:** L'appli doit afficher pour chaque mélange gardé ce que demandent E03-REQ-10, E03-REQ-11 et E03-REQ-12, recalculé avec le volume de la recette et les flacons du moment.
+- **E03-REQ-33 — Choisir un mélange gardé:** QUAND Tarek choisit un mélange gardé, l'appli doit remplir la recette comme dans E03-REQ-14.
+- **E03-REQ-34 — Ranger:** QUAND Tarek confirme une bouteille faite d'un mélange gardé, ou retire ce mélange, l'appli doit l'enlever de la liste « À essayer ».
+
 ## Story Coverage Matrix
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **S1** | L'IA propose des mélanges avec mes flacons, et j'en prépare un | E03-REQ-01 à E03-REQ-20 | INV-1, INV-2, INV-3 | OKR-2 |
-| **S2** | Je note mes bouteilles et mes arômes, et les ratés ne reviennent plus | E03-REQ-21 à E03-REQ-30 | INV-3, INV-5 | OKR-2, OKR-3 |
+| **S2** | Je garde des mélanges à essayer, je note mes bouteilles et mes arômes, et les ratés ne reviennent plus | E03-REQ-21 à E03-REQ-34 | INV-3, INV-5 | OKR-2, OKR-3 |
 
 ## Done when
 
@@ -125,4 +132,5 @@ Tarek prépare un mélange proposé, et un mélange raté n'est plus proposé.
 - Decision: 2026-12-24, choix de Sofia, à confirmer à l'usage : un avis « raté » sur une bouteille à un seul arôme ne note pas l'arôme lui-même. Les deux avis sont séparés.
 - Decision: 2026-12-24, choix de Sofia, à confirmer à l'usage : annuler une bouteille supprime aussi son avis.
 - Decision: 2026-12-24, S1 passe en premier, car l'accès au m5 depuis le site déployé est le point le plus risqué. S2 en a besoin pour écarter les ratés.
+- Decision: 2026-12-24, demande de Tarek après le premier essai sur le site : « je peux les sauvegarder tous pour plus tard ? ». Validé par Tarek : une liste « À essayer », ajoutée à S2.
 - Decision: 2026-12-24, pas de PRD, d'UX ni d'architecture propres à cet epic : projet personnel.

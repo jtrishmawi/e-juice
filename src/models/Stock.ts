@@ -1,8 +1,14 @@
+import { Bottle, getBottleFlavors } from "./Bottle";
 import { Recipe, RecipeData, VISIBLE_VOLUME } from "./Recipe";
-import { Flavor, getFlavorKey, Vial } from "./Vial";
+import { DEFAULT_VG_PERCENTAGE, Flavor, getFlavorKey, Vial } from "./Vial";
+
+const roundToHundredth = (value: number) => Math.round(value * 100) / 100;
 
 /** To the hundredth of a mL: the stock is an estimate, not a calculation. */
-export const roundStock = (volume: number) => Math.round(volume * 100) / 100;
+export const roundStock = roundToHundredth;
+
+/** To the hundredth, as it fills a field of the recipe. */
+export const roundDosage = roundToHundredth;
 
 export interface FlavorStock extends Flavor {
   key: string;
@@ -70,6 +76,30 @@ export const withdraw = (vials: Vial[], volume: number): Withdrawal[] => {
 /** `stock` is the flavor picked from the list, if it was. */
 export type StockRecipeData = Omit<RecipeData, "flavors"> & {
   flavors: (RecipeData["flavors"][number] & { stock: Flavor | null })[];
+};
+
+/** The flavors of a bottle and their dosages, to make it again. */
+export const listBottleLines = (
+  bottle: Bottle,
+  vials: Vial[]
+): StockRecipeData["flavors"] => {
+  const flavors = listFlavors(vials);
+  const findInStock = (wanted: Flavor) =>
+    flavors.find(({ key }) => key === getFlavorKey(wanted));
+  return getBottleFlavors(bottle).map((flavor) => {
+    const inStock =
+      findInStock(flavor) ?? (flavor.renamed && findInStock(flavor.renamed));
+    const { name, brand } = inStock ?? flavor;
+    // Only the flavors of the list have a brand or are in the proposed mixes:
+    // this one left it since.
+    const isFromList = !!inStock || !!brand || bottle.is_proposed;
+    return {
+      name,
+      dosage: roundDosage((flavor.volume / bottle.volume) * 100),
+      vg_percentage: inStock?.vial.vg_percentage ?? DEFAULT_VG_PERCENTAGE,
+      stock: isFromList ? { name, brand } : null,
+    };
+  });
 };
 
 export interface Shortage {

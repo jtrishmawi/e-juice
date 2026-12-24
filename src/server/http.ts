@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { z } from "zod/v4";
 import { listBottles } from "./bottles";
+import { listKeptMixes } from "./kept-mixes";
+import { listFlavorRatings } from "./ratings";
 import { isConnected, SESSION_COOKIE } from "./session";
 import { listTastes } from "./tastes";
 import { listVials } from "./vials";
@@ -19,6 +21,8 @@ export const sendStock = () =>
     vials: listVials(),
     bottles: listBottles(),
     tastes: listTastes(),
+    ratings: listFlavorRatings(),
+    keptMixes: listKeptMixes(),
   });
 
 /** Missing when the body is not what the schema expects. */
@@ -44,3 +48,6 @@ export type IdContext = { params: Promise<{ id: string }> };
 
 export const answerForVial = (exists: boolean) =>
   exists ? sendStock() : sendError(404, "Ce flacon n'existe plus.");
+
+export const answerForBottle = (exists: boolean) =>
+  exists ? sendStock() : sendError(404, "Cette bouteille n'existe plus.");

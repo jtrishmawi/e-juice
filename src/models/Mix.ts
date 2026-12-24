@@ -1,7 +1,9 @@
 import { z } from "zod/v4";
+import { Bottle, getBottleFlavors } from "./Bottle";
+import { FlavorRating } from "./Rating";
 import { VISIBLE_VOLUME } from "./Recipe";
-import { FlavorStock, listFlavors, withdraw } from "./Stock";
-import { Flavor, getFlavorKey, Vial } from "./Vial";
+import { FlavorStock, listFlavors, roundDosage, withdraw } from "./Stock";
+import { Flavor, flavorSchema, getFlavorKey, Vial } from "./Vial";
 
 export const MAX_MIXES = 3;
 
@@ -18,12 +20,72 @@ export interface Mix {
   reason: string;
 }
 
-/** Without a flavor, the first one is drawn. */
-export const mixRequestSchema = z.object({
-  flavor: z
-    .object({ name: z.string().min(1).max(100), brand: z.string().max(100) })
-    .nullable(),
+/** The same for the same flavors, in any order and at any dosage. */
+export const getMixKey = (flavors: Flavor[]) =>
+  JSON.stringify([...new Set(flavors.map(getFlavorKey))].sort());
+
+/** Kept to be tried later. */
+export type KeptMix = Mix & { id: number };
+
+export const keptMixesSchema = z.object({
+  mixes: z
+    .object({
+      flavors: flavorSchema
+        .extend({ share: z.number().positive().max(100) })
+        .array()
+        .min(2)
+        .max(3),
+      reason: z.string().min(1).max(500),
+    })
+    .array()
+    .min(1)
+    .max(MAX_MIXES),
 });
+
+/** Without a flavor, the first one is drawn. */
+export const mixRequestSchema = z.object({ flavor: flavorSchema.nullable() });
+
+/** What must not be proposed again. */
+export const listFailures = (bottles: Bottle[], ratings: FlavorRating[]) => {
+  const flavors = new Set(
+    ratings.filter(({ verdict }) => verdict === "failed").map(getFlavorKey)
+  );
+  const mixes = new Set(
+    bottles
+      .filter(({ rating }) => rating?.verdict === "failed")
+      .map(getBottleFlavors)
+      .flatMap((mixed) => [
+        getMixKey(mixed),
+        // The list can call them something else since.
+        getMixKey(mixed.map((flavor) => flavor.renamed ?? flavor)),
+      ])
+  );
+  const isFailedFlavor = (flavor: Flavor) => flavors.has(getFlavorKey(flavor));
+  return {
+    isFailedFlavor,
+    isFailedMix: (mixed: Flavor[]) =>
+      mixed.some(isFailedFlavor) || mixes.has(getMixKey(mixed)),
+  };
+};
+
+/** What the proposed mixes brought. A mix made twice counts once. */
+export const summarizeMixes = (bottles: Bottle[]) => {
+  const proposed = bottles.filter(({ is_proposed }) => is_proposed);
+  const count = (verdict: "liked" | "failed") =>
+    new Set(
+      proposed
+        .filter(({ rating }) => rating?.verdict === verdict)
+        .map((bottle) => getMixKey(getBottleFlavors(bottle)))
+    ).size;
+  return {
+    liked: count("liked"),
+    failed: count("failed"),
+    finishedVials: proposed
+      .filter(({ rating }) => rating?.verdict !== "failed")
+      .flatMap(({ ingredients }) => ingredients)
+      .reduce((total, { finished_vials }) => total + finished_vials, 0),
+  };
+};
 
 /** What the server is doing about the mixes, or did last. */
 export type MixSearch =
@@ -69,7 +131,8 @@ export interface MixAnswer {
 export const readMixes = (
   answers: MixAnswer[],
   flavors: Flavor[],
-  first: Flavor
+  first: Flavor,
+  isFailedMix: (mixed: Flavor[]) => boolean = () => false
 ): Mix[] => {
   const firstKey = getFlavorKey(first);
   const seen = new Set<string>();
@@ -90,9 +153,9 @@ export const readMixes = (
     });
     if (mixed.length < parts.length) continue;
 
-    const keys = mixed.map(getFlavorKey);
-    const mixKey = JSON.stringify([...keys].sort());
-    if (!keys.includes(firstKey) || seen.has(mixKey)) continue;
+    const mixKey = getMixKey(mixed);
+    if (!mixed.some((flavor) => getFlavorKey(flavor) === firstKey)) continue;
+    if (seen.has(mixKey) || isFailedMix(mixed)) continue;
     seen.add(mixKey);
     mixes.push({ flavors: mixed, reason });
   }
@@ -118,9 +181,6 @@ export interface DosedMix {
   /** How many vials it would use up. */
   finishedVials: number;
 }
-
-/** To the hundredth, as it fills a field of the recipe. */
-const roundDosage = (dosage: number) => Math.round(dosage * 100) / 100;
 
 const doseMix = (
   { flavors, reason }: Mix,
@@ -165,14 +225,17 @@ const doseMix = (
 };
 
 /** The ones that can be made first, and among them those that finish vials. */
-export const doseMixes = (
-  mixes: Mix[],
+export const doseMixes = <Dosed extends Mix>(
+  mixes: Dosed[],
   vials: Vial[],
   recipeVolume: number
-): DosedMix[] => {
+): (DosedMix & { mix: Dosed })[] => {
   const stock = new Map(listFlavors(vials).map((one) => [one.key, one]));
   return mixes
-    .flatMap((mix) => doseMix(mix, stock, vials, recipeVolume) ?? [])
+    .flatMap((mix) => {
+      const dosed = doseMix(mix, stock, vials, recipeVolume);
+      return dosed ? [{ ...dosed, mix }] : [];
+    })
     .sort(
       (a, b) =>
         Number(b.isFeasible) - Number(a.isFeasible) ||

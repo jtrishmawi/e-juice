@@ -4,6 +4,7 @@ import { Bottle } from "@/components/bottle";
 import { BottleCard } from "@/components/bottle-card";
 import { BottleSizeField } from "@/components/bottle-size-field";
 import { FlavorSelect } from "@/components/flavor-select";
+import { KeptMixCard } from "@/components/kept-mix-card";
 import { MixCard } from "@/components/mix-card";
 import { RecipeCard } from "@/components/recipe-card";
 import { Button } from "@/components/ui/button";
@@ -22,12 +23,13 @@ import { DEFAULT_BOTTLE_SIZE } from "@/hooks/use-bottle-sizes";
 import { Stock } from "@/hooks/use-stock";
 import { inputValue, toNumber } from "@/lib/input-value";
 import { cn } from "@/lib/utils";
+import { Bottle as BottleRecord } from "@/models/Bottle";
 import { BOOSTER_VOLUME, proposeVolume, Recipe } from "@/models/Recipe";
 import { DosedFlavor, isSameMix } from "@/models/Mix";
-import { FlavorStock } from "@/models/Stock";
+import { FlavorStock, listBottleLines, StockRecipeData } from "@/models/Stock";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleX, PlusCircle } from "lucide-react";
-import { useState } from "react";
+import { Ref, useImperativeHandle, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -115,18 +117,27 @@ const parseRecipe = (values: NicotineValue) =>
       : values
   ).data;
 
+/** For the other tab, as the recipe stays in this one. */
+export type CalculatorHandle = { redo: (bottle: BottleRecord) => void };
+
 type CalculatorProps = {
   /** The recipe works without it. */
   stock?: Stock;
   onConnect?: () => void;
+  ref?: Ref<CalculatorHandle>;
 };
 
-export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => {
+export const Calculator = ({
+  stock,
+  onConnect = () => {},
+  ref,
+}: CalculatorProps) => {
   const [isSimpleMode, setIsSimpleMode] = useState(true);
   // Keeps the field blank while a new volume is being typed.
   const [isVolumeCleared, setIsVolumeCleared] = useState(false);
   /** The last mix that filled the recipe, which can have changed since. */
-  const [pickedMix, setPickedMix] = useState<DosedFlavor[]>();
+  const [pickedMix, setPickedMix] =
+    useState<Pick<DosedFlavor, "name" | "brand" | "dosage">[]>();
   const form = useForm<FormValues>({
     // The form keeps what was typed: only the calculation needs numbers.
     resolver: zodResolver(formSchema, undefined, { raw: true }),
@@ -159,8 +170,13 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
     setValue(`flavors.${index}.stock`, { name, brand });
   };
 
+  const fillFlavors = (lines: StockRecipeData["flavors"]) => {
+    replace(lines);
+    void trigger("flavors");
+  };
+
   const pickMix = (flavors: DosedFlavor[]) => {
-    replace(
+    fillFlavors(
       flavors.map(({ name, brand, dosage, vg_percentage }) => ({
         name,
         dosage,
@@ -169,8 +185,27 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
       }))
     );
     setPickedMix(flavors);
-    void trigger("flavors");
   };
+
+  /** Only its flavors: the volume and the nicotine stay as they are. */
+  const redo = (bottle: BottleRecord) => {
+    const lines = listBottleLines(bottle, stock?.vials ?? []);
+    fillFlavors(
+      lines.length > 0
+        ? lines
+        : // The buttons to add a flavor come with a line.
+          [{ name: "Arome 1", dosage: 0, vg_percentage: 50, stock: null }]
+    );
+    // Made again, it is still the mix that was proposed.
+    setPickedMix(
+      bottle.is_proposed
+        ? lines.flatMap(({ stock, dosage }) =>
+            stock ? [{ ...stock, dosage }] : []
+          )
+        : undefined
+    );
+  };
+  useImperativeHandle(ref, () => ({ redo }));
 
   /** An invalid value would block the recipe from a field that is not shown. */
   const resetInvalidAdvancedValues = () => {
@@ -461,6 +496,7 @@ export const Calculator = ({ stock, onConnect = () => {} }: CalculatorProps) => 
             ))}
           </Fieldset>
           {stock && <MixCard stock={stock} data={data} onPick={pickMix} />}
+          {stock && <KeptMixCard stock={stock} data={data} onPick={pickMix} />}
           {!isSimpleMode && (
             <>
               <Fieldset

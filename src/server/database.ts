@@ -57,6 +57,23 @@ const MIGRATIONS = [
      tastes TEXT NOT NULL
    ) STRICT;
    ALTER TABLE bottles ADD COLUMN is_proposed INTEGER NOT NULL DEFAULT 0;`,
+  // A bottle takes its mix off the list, and gives it back when cancelled.
+  `CREATE TABLE kept_mixes (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     mix_key TEXT NOT NULL UNIQUE,
+     flavors TEXT NOT NULL,
+     reason TEXT NOT NULL,
+     bottle_id INTEGER REFERENCES bottles ON DELETE SET NULL
+   ) STRICT;
+   CREATE TABLE flavor_ratings (
+     flavor_key TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     brand TEXT NOT NULL,
+     verdict TEXT NOT NULL,
+     comment TEXT NOT NULL
+   ) STRICT;
+   ALTER TABLE bottles ADD COLUMN verdict TEXT;
+   ALTER TABLE bottles ADD COLUMN comment TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** Does all of it or nothing. Takes the write lock first. */

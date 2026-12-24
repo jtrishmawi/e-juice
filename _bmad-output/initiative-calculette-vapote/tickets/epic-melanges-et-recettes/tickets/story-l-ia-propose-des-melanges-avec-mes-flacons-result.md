@@ -1,7 +1,7 @@
 ---
 title: "L'IA propose des mélanges avec mes flacons"
 ticket: 1
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "5f7342111c569ed8e79a22f29aba506fd25d107f"

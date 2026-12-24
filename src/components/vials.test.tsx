@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { Bottle, BottleData, bottleSchema } from "@/models/Bottle";
-import { FlavorTastes, MixSearch } from "@/models/Mix";
+import { FlavorTastes, getMixKey, KeptMix, MixSearch } from "@/models/Mix";
+import { FlavorRating } from "@/models/Rating";
 import { Vial, vialSchema } from "@/models/Vial";
 import {
   act,
@@ -30,6 +31,8 @@ const server = {
   vials: [] as Vial[],
   bottles: [] as Bottle[],
   tastes: [] as FlavorTastes[],
+  ratings: [] as FlavorRating[],
+  keptMixes: [] as KeptMix[],
   search: { status: "none" } as MixSearch,
   /** What the last search for mixes asked for. */
   asked: undefined as unknown,
@@ -64,6 +67,7 @@ const confirmBottle = ({ ingredients, ...bottle }: BottleData) => {
       ...bottle,
       id: server.bottles.length + 1,
       confirmed_at: Date.UTC(2026, 11, 24, 12, server.bottles.length),
+      rating: null,
       ingredients: ingredients.map((ingredient) => ({
         ...ingredient,
         finished_vials: 0,
@@ -81,8 +85,17 @@ const confirmBottle = ({ ingredients, ...bottle }: BottleData) => {
 };
 
 const answerWithStock = () => {
-  const { vials, bottles, tastes } = server;
-  return answer(200, { vials, bottles, tastes });
+  const { vials, bottles, tastes, ratings, keptMixes } = server;
+  return answer(200, { vials, bottles, tastes, ratings, keptMixes });
+};
+
+const keepMixes = (mixes: Omit<KeptMix, "id">[]) => {
+  for (const mix of mixes) {
+    const key = getMixKey(mix.flavors);
+    if (server.keptMixes.some((one) => getMixKey(one.flavors) === key)) continue;
+    const id = Math.max(0, ...server.keptMixes.map((one) => one.id)) + 1;
+    server.keptMixes = [...server.keptMixes, { ...mix, id }];
+  }
 };
 
 /** Keeps the tastes apart from the vial, as the server does. */
@@ -125,7 +138,28 @@ const handle = async (path: string, { method = "GET", body }: RequestInit) => {
 
   if (method !== "GET") await server.delay;
 
+  if (path.startsWith("/api/mixes/kept")) {
+    const keptId = Number(path.split("/")[4]);
+    if (method === "POST") keepMixes(data.mixes);
+    else server.keptMixes = server.keptMixes.filter(({ id }) => id !== keptId);
+    return answerWithStock();
+  }
+  if (path === "/api/flavors/rating") {
+    const { flavor, rating } = data;
+    server.ratings = [
+      ...server.ratings.filter(({ name }) => name !== flavor.name),
+      ...(rating ? [{ ...flavor, ...rating }] : []),
+    ];
+    return answerWithStock();
+  }
+
   const id = Number(path.split("/")[3]);
+  if (path.endsWith("/rating")) {
+    server.bottles = server.bottles.map((bottle) =>
+      bottle.id === id ? { ...bottle, rating: data.rating } : bottle
+    );
+    return answerWithStock();
+  }
   if (path.startsWith("/api/bottles")) {
     if (method === "POST") confirmBottle(bottleSchema.parse(data));
     else server.bottles = server.bottles.filter((bottle) => bottle.id !== id);
@@ -191,6 +225,8 @@ beforeEach(() => {
     vials: [FRAISE],
     bottles: [],
     tastes: [],
+    ratings: [],
+    keptMixes: [],
     search: { status: "none" },
     asked: undefined,
     isConnected: true,
@@ -894,6 +930,187 @@ describe("BottleCard", () => {
   });
 });
 
+describe("ratings", () => {
+  const bottle = (
+    id: number,
+    rating: Bottle["rating"],
+    flavors: [string, number][] = [["Fraise", 7]]
+  ): Bottle => ({
+    id,
+    key: String(id),
+    confirmed_at: Date.UTC(2026, 11, id, 12),
+    proposed_volume: 50,
+    volume: 50,
+    nicotine: 6,
+    is_proposed: false,
+    rating,
+    ingredients: flavors.map(([name, volume]) => ({
+      kind: "flavor",
+      name,
+      brand: name === "Fraise" ? "Kung Fruits" : "",
+      volume,
+      finished_vials: 0,
+    })),
+  });
+
+  const COMMENT = "Commentaire (facultatif)";
+  const openRating = (name: RegExp) => {
+    click(name);
+    return within(
+      screen.getByRole("button", { name: "Enregistrer" }).closest("form")!
+    );
+  };
+
+  it("rates a bottle, then changes and takes back the rating", async () => {
+    server.bottles = [bottle(3, null)];
+    await openVials();
+    click(/^Donner mon avis sur la bouteille du 3 décembre 2026/);
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: "Aimé" })
+    );
+    click("Enregistrer");
+    expect(screen.getByText("Choisissez « Aimé » ou « Raté ».")).toBeTruthy();
+    expect(changes()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Raté" }));
+    fill(COMMENT, " trop sucré ");
+    click("Enregistrer");
+    expect(await screen.findByText("Avis : raté, « trop sucré »")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      button(/^Modifier l'avis sur la bouteille/)
+    );
+
+    click(/^Modifier l'avis sur la bouteille/);
+    expect(screen.getByLabelText<HTMLInputElement>(COMMENT).value).toBe(
+      "trop sucré"
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Aimé" }));
+    fill(COMMENT, "");
+    click("Enregistrer");
+    expect(await screen.findByText("Avis : aimé")).toBeTruthy();
+
+    click(/^Modifier l'avis sur la bouteille/);
+    click("Retirer l'avis");
+    await waitFor(() => expect(server.bottles[0].rating).toBeNull());
+    expect(
+      await screen.findByRole("button", { name: /^Donner mon avis sur la b/ })
+    ).toBeTruthy();
+  });
+
+  it("keeps what was typed when the server does not answer", async () => {
+    server.bottles = [bottle(3, null)];
+    await openVials();
+    const form = openRating(/^Donner mon avis sur la bouteille/);
+    fireEvent.click(form.getByRole("radio", { name: "Raté" }));
+    fill(COMMENT, "trop sucré");
+    server.isDown = true;
+    click("Enregistrer");
+
+    expect(await form.findByText(/^Le serveur ne répond pas/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>(COMMENT).value).toBe(
+      "trop sucré"
+    );
+    server.isDown = false;
+    click("Enregistrer");
+    expect(await screen.findByText("Avis : raté, « trop sucré »")).toBeTruthy();
+  });
+
+  it("rates a flavor for all its vials", async () => {
+    server.vials = [FRAISE, { ...FRAISE, id: 2, remaining: 30 }];
+    await openVials();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /^Donner mon avis sur Fraise/ })[0]
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Raté" }));
+    click("Enregistrer");
+    expect(await screen.findAllByText("Avis : raté")).toHaveLength(2);
+    expect(server.ratings).toEqual([
+      { name: "Fraise", brand: "Kung Fruits", verdict: "failed", comment: "" },
+    ]);
+  });
+
+  it("shows only the bottles with the chosen rating", async () => {
+    server.vials = [];
+    server.bottles = [
+      bottle(3, null),
+      bottle(2, { verdict: "failed", comment: "" }),
+      bottle(1, { verdict: "liked", comment: "" }),
+    ];
+    await openVials();
+    const filter = (value: string) => fill("Bouteilles à afficher", value);
+    filter("liked");
+    expect(items()).toHaveLength(1);
+    expect(items()[0]).toMatch(/^1 décembre 2026/);
+    expect(screen.getByText("1 bouteille aimée.")).toBeTruthy();
+    filter("failed");
+    expect(items()[0]).toMatch(/^2 décembre 2026/);
+
+    // It leaves the list along with the button that had the focus.
+    click(/^Modifier l'avis/);
+    fireEvent.click(screen.getByRole("radio", { name: "Aimé" }));
+    click("Enregistrer");
+    expect(await screen.findByText("Aucune bouteille ratée.")).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Mes bouteilles" })
+    );
+    filter("all");
+    expect(items()).toHaveLength(3);
+  });
+
+  it("fills the recipe with a bottle to make again", async () => {
+    server.vials = [
+      { ...FRAISE, vg_percentage: 30 },
+      { ...CITRON, remaining: 0 },
+    ];
+    server.bottles = [
+      bottle(3, null, [
+        ["Fraise", 3],
+        ["Citron", 3.5],
+      ]),
+    ];
+    await openVials();
+    click(/^Refaire la bouteille du 3 décembre 2026/);
+
+    const recipeTab = screen.getByRole("tab", { name: "Recette" });
+    expect(recipeTab.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(recipeTab);
+    const values = (label: string) =>
+      screen
+        .getAllByLabelText<HTMLInputElement>(label)
+        .map(({ value }) => value);
+    expect(values("Nom de l'arome")).toEqual(["Fraise", "Citron"]);
+    expect(values("Dosage en %")).toEqual(["6", "7"]);
+    // Neither the nicotine nor the volume of the bottle.
+    expect(values("Quantite de nicotine requise")).toEqual(["3"]);
+    expect(screen.getAllByRole("row")[1].textContent).toMatch(/^Fraise4,0\smL/);
+    expect(
+      screen.getByText(/^La recette est remplie avec la bouteille du 3 déc/)
+    ).toBeTruthy();
+    expect(changes()).toEqual([]);
+  });
+
+  it("sums up what the proposed mixes brought", async () => {
+    const finished = (one: Bottle): Bottle => ({
+      ...one,
+      is_proposed: true,
+      ingredients: one.ingredients.map((ingredient) => ({
+        ...ingredient,
+        finished_vials: 1,
+      })),
+    });
+    server.bottles = [
+      finished(bottle(2, { verdict: "failed", comment: "" }, [["Citron", 3]])),
+      finished(bottle(1, { verdict: "liked", comment: "" })),
+    ];
+    await openVials();
+    expect(
+      screen.getByText(
+        "Mélanges proposés par l'IA : 1 aimé, 1 raté. Flacons finis grâce à eux : 1."
+      )
+    ).toBeTruthy();
+  });
+});
+
 describe("MixCard", () => {
   const ASK = "Proposer des mélanges";
   const CONFIRM = "J'ai préparé cette bouteille";
@@ -1000,6 +1217,137 @@ describe("MixCard", () => {
 
     openTab("Mes arômes");
     expect(await screen.findAllByText("Mélange proposé par l'IA")).toHaveLength(1);
+  });
+
+  describe("to try later", () => {
+    const D: Vial = { ...A, id: 4, name: "Datte" };
+    const keptTitle = () => screen.getByRole("heading", { name: "À essayer" });
+    const keptTexts = () =>
+      screen
+        .queryAllByRole("button", { name: /^Retirer de la liste à essayer/ })
+        .map((one) => one.closest("li")!.textContent!.replace(/\s/g, " "));
+
+    it("keeps one mix, then the others, once each", async () => {
+      await open(done(B, D), A, B, D);
+      await mixTexts();
+      expect(screen.getByText(/^Gardez un mélange proposé/)).toBeTruthy();
+
+      click("Garder : Ananas + Banane");
+      await screen.findByText("Ananas + Banane : dans « À essayer ».");
+      expect(keptTexts()).toHaveLength(1);
+      // Pressed again, it does nothing.
+      click("Gardé : Ananas + Banane");
+
+      click("Tout garder");
+      await screen.findByRole("button", { name: "Tous gardés" });
+      expect(keptTexts()).toHaveLength(2);
+      expect(changes()).toEqual(["POST /api/mixes/kept", "POST /api/mixes/kept"]);
+    });
+
+    it("says so when it could not be kept", async () => {
+      await open(done(B), A, B);
+      await mixTexts();
+      server.isDown = true;
+      click("Garder : Ananas + Banane");
+      expect(await screen.findByText(/^Le serveur ne répond pas/)).toBeTruthy();
+      expect(server.keptMixes).toEqual([]);
+    });
+
+    const openKept = async (...vials: Vial[]) => {
+      const search = done(B, D);
+      if (search.status === "done") keepMixes(search.mixes);
+      await open({ status: "none" }, ...vials);
+    };
+
+    it("follows the volume of the recipe and what is left", async () => {
+      await openKept(A, { ...B, remaining: 5 }, D);
+      const banana = () =>
+        keptTexts().find((text) => text.includes("Banane"));
+      expect(banana()).toContain("Banane : 7 %, 4,7 mL");
+      expect(banana()).not.toContain("il manque");
+      fill("Volume total", "133.3");
+      const doubled = banana();
+      expect(doubled).toContain("Ananas : 6 %, 8,0 mL");
+      expect(doubled).toContain("Banane : 7 %, 9,3 mL, il manque 4,3 mL");
+      expect(doubled).toContain("Banane adoucit l'ananas.");
+    });
+
+    it("says what to buy again, and which flavor left the list", async () => {
+      await openKept(A, { ...B, remaining: 0 });
+      const [first, second] = keptTexts();
+      expect(first).toContain("Banane : 7 %, 4,7 mL, il manque 4,7 mL, à racheter");
+      expect(second).toContain("Plus dans vos arômes : Datte.");
+    });
+
+    it("fills the recipe with a kept mix", async () => {
+      await openKept(A, B, D);
+      click("Choisir ce mélange, à essayer : Ananas + Banane");
+      expect(values("Nom de l'arome")).toEqual(["Ananas", "Banane"]);
+      expect(values("Dosage en %")).toEqual(["6", "7"]);
+      expect(values("Quantite de nicotine requise")).toEqual(["3"]);
+      expect(button("Mélange choisi, à essayer : Ananas + Banane")).toBeTruthy();
+
+      click(CONFIRM);
+      await screen.findByText(/^Bouteille de .* enregistrée/);
+      expect(server.bottles[0].is_proposed).toBe(true);
+    });
+
+    it("removes a kept mix, and moves the focus", async () => {
+      await openKept(A, B, D);
+      click("Retirer de la liste à essayer : Ananas + Banane");
+      await screen.findByText("Ananas + Banane retiré.");
+      expect(keptTexts()).toHaveLength(1);
+      expect(document.activeElement).toBe(keptTitle());
+    });
+
+    it("does not say that a mix is kept once it is removed", async () => {
+      await open(done(B), A, B);
+      await mixTexts();
+      click("Garder : Ananas + Banane");
+      const said = "Ananas + Banane : dans « À essayer ».";
+      await screen.findByText(said);
+      click("Retirer de la liste à essayer : Ananas + Banane");
+      await screen.findByText("Ananas + Banane retiré.");
+      expect(screen.queryByText(said)).toBeNull();
+      click("Garder : Ananas + Banane");
+      await screen.findByText(said);
+      expect(screen.queryByText("Ananas + Banane retiré.")).toBeNull();
+    });
+
+    it("leaves the focus to who went on elsewhere", async () => {
+      await openKept(A, B, D);
+      const release = holdAnswers();
+      click("Retirer de la liste à essayer : Ananas + Banane");
+      const volume = screen.getByLabelText("Volume total");
+      volume.focus();
+      release();
+      await screen.findByText("Ananas + Banane retiré.");
+      expect(document.activeElement).toBe(volume);
+    });
+
+    it("stays there when every flavor ran out", async () => {
+      const search = done(B);
+      if (search.status === "done") keepMixes(search.mixes);
+      server.vials = [A, B].map((one) => ({ ...one, remaining: 0 }));
+      render(<HomeTabs />);
+      await screen.findByRole("heading", { name: "À essayer" });
+      expect(screen.queryByText("Idées de mélanges")).toBeNull();
+      expect(keptTexts()).toHaveLength(1);
+    });
+  });
+
+  it("hides a proposed mix once it failed", async () => {
+    server.ratings = [
+      { name: "Banane", brand: "", verdict: "failed", comment: "" },
+    ];
+    await open(done(B, C), A, B, C);
+    const texts = await mixTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("Cerise");
+    const select = screen.getByLabelText<HTMLSelectElement>(/^Premier arôme/);
+    expect([...select.options].map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^Ananas/),
+    ]);
   });
 
   it("names the flavors that are left out", async () => {

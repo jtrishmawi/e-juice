@@ -1,6 +1,7 @@
 "use client";
 
-import { Calculator } from "@/components/calculator";
+import { getBottleName } from "@/components/bottle-history";
+import { Calculator, CalculatorHandle } from "@/components/calculator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Vials } from "@/components/vials";
 import { useStock } from "@/hooks/use-stock";
@@ -15,13 +16,26 @@ const PANEL =
  */
 export const HomeTabs = () => {
   const [tab, setTab] = useState("recipe");
+  /** Read out by screen readers, as the tab changes with it. */
+  const [message, setMessage] = useState("");
+  const calculator = useRef<CalculatorHandle>(null);
+  const recipeTab = useRef<HTMLButtonElement>(null);
   const vialsTab = useRef<HTMLButtonElement>(null);
   const stock = useStock();
 
   return (
-    <Tabs value={tab} onValueChange={setTab}>
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        setTab(value);
+        setMessage("");
+      }}
+    >
+      <p role="status" className="sr-only">
+        {message}
+      </p>
       <TabsList aria-label="Sections">
-        <TabsTrigger value="recipe" className="px-4">
+        <TabsTrigger ref={recipeTab} value="recipe" className="px-4">
           Recette
         </TabsTrigger>
         <TabsTrigger ref={vialsTab} value="vials" className="px-4">
@@ -36,6 +50,7 @@ export const HomeTabs = () => {
         className={PANEL}
       >
         <Calculator
+          ref={calculator}
           stock={stock}
           onConnect={() => {
             setTab("vials");
@@ -49,7 +64,16 @@ export const HomeTabs = () => {
         hidden={tab !== "vials"}
         className={PANEL}
       >
-        <Vials stock={stock} />
+        <Vials
+          stock={stock}
+          onRedo={(bottle) => {
+            calculator.current?.redo(bottle);
+            // Also opens its tab.
+            recipeTab.current?.focus();
+            setTab("recipe");
+            setMessage(`La recette est remplie avec ${getBottleName(bottle)}.`);
+          }}
+        />
       </TabsContent>
     </Tabs>
   );

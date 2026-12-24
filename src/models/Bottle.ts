@@ -1,4 +1,6 @@
 import { z } from "zod/v4";
+import { Rating } from "./Rating";
+import { Flavor } from "./Vial";
 
 const ingredientSchema = z.object({
   kind: z.enum(["flavor", "booster", "base"]),
@@ -32,8 +34,18 @@ export type Bottle = Omit<BottleData, "ingredients"> & {
   id: number;
   /** In milliseconds since the epoch. */
   confirmed_at: number;
+  /** Null until it is given. */
+  rating: Rating | null;
   ingredients: (Omit<BottleData["ingredients"][number], "is_from_stock"> & {
     /** How many vials this bottle used up. */
     finished_vials: number;
+    /** What its vial is called now, when that changed since. */
+    renamed?: Flavor;
   })[];
 };
+
+export const getBottleFlavors = <Ingredient extends { kind: string }>({
+  ingredients,
+}: {
+  ingredients: Ingredient[];
+}) => ingredients.filter(({ kind }) => kind === "flavor");

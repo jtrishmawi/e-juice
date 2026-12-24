@@ -7,7 +7,9 @@ import {
   Mix,
   MixAnswer,
   readMixes,
+  summarizeMixes,
 } from "./Mix";
+import { Bottle } from "./Bottle";
 import { Vial } from "./Vial";
 
 /** One booster at 20 mg/mL, for 3 mg/mL. */
@@ -168,6 +170,51 @@ describe("drawFlavor", () => {
     expect(drawFlavor(flavors, () => 0)?.name).toBe("A");
     expect(drawFlavor(flavors, () => 0.999)?.name).toBe("B");
     expect(drawFlavor([])).toBeUndefined();
+  });
+});
+
+describe("summarizeMixes", () => {
+  const bottle = (
+    verdict: "liked" | "failed" | null,
+    finished: number,
+    names: string[],
+    is_proposed = true
+  ): Bottle => ({
+    id: 1,
+    key: "",
+    confirmed_at: 0,
+    proposed_volume: 50,
+    volume: 50,
+    nicotine: 3,
+    is_proposed,
+    rating: verdict && { verdict, comment: "" },
+    ingredients: names.map((name, index) => ({
+      kind: "flavor",
+      name,
+      brand: "",
+      volume: 3,
+      finished_vials: index === 0 ? finished : 0,
+    })),
+  });
+
+  it("counts the vials that failed mixes did not waste", () => {
+    expect(
+      summarizeMixes([
+        bottle("liked", 1, ["A", "B"]),
+        bottle("failed", 1, ["A", "C"]),
+      ])
+    ).toEqual({ liked: 1, failed: 1, finishedVials: 1 });
+  });
+
+  it("counts a mix once, and only the proposed ones", () => {
+    expect(
+      summarizeMixes([
+        bottle("liked", 0, ["A", "B"]),
+        bottle("liked", 2, ["B", "A"]),
+        bottle(null, 1, ["A", "D"]),
+        bottle("failed", 4, ["A", "C"], false),
+      ])
+    ).toEqual({ liked: 1, failed: 0, finishedVials: 3 });
   });
 });
 

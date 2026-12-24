@@ -1,3 +1,4 @@
+import { getMixName, getMixVolume, MixItem } from "@/components/mix-item";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -7,21 +8,19 @@ import {
 } from "@/components/ui/native-select";
 import { useMixes } from "@/hooks/use-mixes";
 import { Stock } from "@/hooks/use-stock";
-import { formatDecimal, formatNumber } from "@/lib/utils";
+import { formatNumber } from "@/lib/utils";
 import {
   DosedFlavor,
-  DosedMix,
   doseMixes,
+  getMixKey,
   isSameMix,
+  listFailures,
+  Mix,
   MixSearch,
 } from "@/models/Mix";
-import { proposeVolume } from "@/models/Recipe";
 import { listFlavors, StockRecipeData } from "@/models/Stock";
 import { getFlavorKey, getFlavorName } from "@/models/Vial";
-import { useId, useState } from "react";
-
-const getMixName = (flavors: DosedFlavor[]) =>
-  flavors.map(({ name }) => name).join(" + ");
+import { useId, useRef, useState } from "react";
 
 const describeSearch = (search: MixSearch, count: number) => {
   switch (search.status) {
@@ -41,15 +40,6 @@ const describeSearch = (search: MixSearch, count: number) => {
   }
 };
 
-const describeFlavor = ({ dosage, volume, missing, isPast }: DosedFlavor) =>
-  [
-    `${formatNumber(dosage)} %, ${formatDecimal(volume)} mL`,
-    missing > 0 && `il manque ${formatDecimal(missing)} mL`,
-    isPast && "à racheter",
-  ]
-    .filter(Boolean)
-    .join(", ");
-
 type MixCardProps = {
   stock: Stock;
   /** Missing while a field of the recipe holds no usable value. */
@@ -59,15 +49,24 @@ type MixCardProps = {
 
 /** Mixes proposed by the AI with the flavors of the list. */
 export const MixCard = ({ stock, data, onPick }: MixCardProps) => {
-  const { status, vials, tastes } = stock;
+  const { status, vials, tastes, bottles, ratings, keptMixes, change } = stock;
   const { search, isBusy, start } = useMixes(stock);
   const [wantedKey, setWantedKey] = useState("");
+  /** What became of the last mixes to keep. */
+  const [keeping, setKeeping] = useState<{ mixes?: Mix[]; error?: string }>();
+  const isKeeping = useRef(false);
   const id = useId();
 
   if (status !== "ready" || !vials) return null;
 
+  const { isFailedFlavor, isFailedMix } = listFailures(
+    bottles ?? [],
+    ratings ?? []
+  );
   const flavors = listFlavors(vials);
-  const available = flavors.filter((flavor) => flavor.available > 0);
+  const available = flavors.filter(
+    (flavor) => flavor.available > 0 && !isFailedFlavor(flavor)
+  );
   if (available.length === 0) return null;
   const wanted =
     available.find(({ key }) => key === wantedKey) ?? available[0];
@@ -77,13 +76,32 @@ export const MixCard = ({ stock, data, onPick }: MixCardProps) => {
     (one) => one.tastes === "" && listed.has(getFlavorKey(one))
   );
 
-  const mixes: DosedMix[] =
-    search.status === "done" && data
-      ? doseMixes(search.mixes, vials, data.batch_volume ?? proposeVolume(data))
+  // One can have been rated since the search.
+  const proposed =
+    search.status === "done"
+      ? search.mixes.filter((mix) => !isFailedMix(mix.flavors))
       : [];
+  const mixes = data ? doseMixes(proposed, vials, getMixVolume(data)) : [];
   const picked =
     data && mixes.find((mix) => isSameMix(data.flavors, mix.flavors));
   const isHidden = search.status === "done" && !data;
+
+  const kept = new Set(keptMixes?.map((mix) => getMixKey(mix.flavors)));
+  const isKept = ({ flavors }: Mix) => kept.has(getMixKey(flavors));
+  const toKeep = mixes.map(({ mix }) => mix).filter((mix) => !isKept(mix));
+
+  const keep = async (chosen: Mix[]) => {
+    if (chosen.length === 0 || isKeeping.current) return;
+    isKeeping.current = true;
+    setKeeping(undefined);
+    const result = await change("/api/mixes/kept", "POST", { mixes: chosen });
+    isKeeping.current = false;
+    setKeeping(
+      "error" in result ? { error: result.error } : { mixes: chosen }
+    );
+  };
+  // One can have been removed, or made, since.
+  const justKept = (keeping?.mixes ?? []).filter(isKept);
 
   return (
     <Card className="min-w-0">
@@ -139,34 +157,41 @@ export const MixCard = ({ stock, data, onPick }: MixCardProps) => {
             {picked &&
               `La recette est remplie avec ${getMixName(picked.flavors)}.`}
           </p>
+          <p className="empty:hidden">
+            {justKept.length > 0 &&
+              `${justKept.map((mix) => getMixName(mix.flavors)).join(", ")} : dans « À essayer ».`}
+          </p>
         </div>
         <p role="alert" className="text-destructive text-sm empty:hidden">
           {search.status === "failed" && search.error}
         </p>
+        <p role="alert" className="text-destructive text-sm empty:hidden">
+          {keeping?.error}
+        </p>
 
+        {mixes.length > 1 && (
+          // Stays once pressed, to keep the focus.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-disabled={toKeep.length === 0}
+            className="aria-disabled:opacity-60"
+            onClick={() => keep(toKeep)}
+          >
+            {toKeep.length === 0 ? "Tous gardés" : "Tout garder"}
+          </Button>
+        )}
         {mixes.length > 0 && (
-          // Safari drops the list role of lists without markers.
           <ul role="list" className="divide-y border-t">
             {mixes.map((mix) => {
               const name = getMixName(mix.flavors);
               const pickLabel =
                 mix === picked ? "Mélange choisi" : "Choisir ce mélange";
+              const isAlreadyKept = isKept(mix.mix);
+              const keepLabel = isAlreadyKept ? "Gardé" : "Garder";
               return (
-                <li
-                  key={JSON.stringify(mix.flavors.map(getFlavorKey))}
-                  className="space-y-2 py-4"
-                >
-                  <h3 className="font-semibold wrap-anywhere">{name}</h3>
-                  <ul role="list" className="space-y-1 text-sm">
-                    {mix.flavors.map((flavor) => (
-                      <li key={getFlavorKey(flavor)} className="wrap-anywhere">
-                        {`${getFlavorName(flavor)} : ${describeFlavor(flavor)}`}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-muted-foreground text-sm wrap-anywhere">
-                    {mix.reason}
-                  </p>
+                <MixItem key={getMixKey(mix.flavors)} mix={mix}>
                   <Button
                     type="button"
                     variant="outline"
@@ -176,7 +201,20 @@ export const MixCard = ({ stock, data, onPick }: MixCardProps) => {
                   >
                     {pickLabel}
                   </Button>
-                </li>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`${keepLabel} : ${name}`}
+                    aria-disabled={isAlreadyKept}
+                    className="aria-disabled:opacity-60"
+                    onClick={() => {
+                      if (!isAlreadyKept) void keep([mix.mix]);
+                    }}
+                  >
+                    {keepLabel}
+                  </Button>
+                </MixItem>
               );
             })}
           </ul>

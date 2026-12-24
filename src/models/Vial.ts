@@ -63,6 +63,12 @@ export type Vial = Omit<VialData, "tastes"> & { id: number };
 /** Vials with the same name and brand hold the same flavor. */
 export type Flavor = Pick<VialData, "name" | "brand">;
 
+/** A flavor that is already known, as opposed to one being typed. */
+export const flavorSchema = z.object({
+  name: z.string().min(1).max(100),
+  brand: z.string().max(100),
+});
+
 export const getFlavorName = ({ name, brand }: Flavor) =>
   brand ? `${name}, ${brand}` : name;
 

@@ -1,5 +1,6 @@
 import { Vial, VialChange, VialData } from "@/models/Vial";
 import { getDatabase, transact } from "./database";
+import { copyFlavorRating } from "./ratings";
 import { copyTastes, forgetTastes, setTastes } from "./tastes";
 
 export const listVials = (): Vial[] =>
@@ -49,6 +50,7 @@ export const updateVial = (id: number, { tastes, ...vial }: VialChange) => {
         .run({ ...vial, remaining: vial.remaining ?? null, id }).changes > 0;
     forgetRefilledVials();
     if (!old || !isFound) return;
+    copyFlavorRating(old, vial);
     if (tastes === undefined) copyTastes(old, vial);
     else if (tastes) setTastes(vial, tastes);
     else forgetTastes(vial);
